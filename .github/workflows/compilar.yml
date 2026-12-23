@@ -13,7 +13,8 @@ permissions:
 
 env:
   QT: 6.12.1
-  AQT: aqtinstall==3.3.0
+  # La versión 3.3.0 no encuentra Qt 6.12 para Windows; este cambio posterior sí.
+  AQT: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
   MODULOS: qtshadertools qtimageformats
 
 jobs:

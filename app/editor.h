@@ -7,9 +7,13 @@
 #include "render/exportador.h"
 #include "reproductor.h"
 
+#include <QElapsedTimer>
 #include <QQmlEngine>
 #include <QTimer>
+#include <QSet>
 #include <QUrl>
+
+#include <functional>
 
 namespace mf {
 

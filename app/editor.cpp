@@ -9,8 +9,10 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QPolygonF>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThreadPool>
 
 #include <cmath>
 
