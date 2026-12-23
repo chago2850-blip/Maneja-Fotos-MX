@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "almacen.h"
+#include "medios/ff.h"
+
+#include <QColorSpace>
+#include <QFloat16>
+#include <QImageReader>
+#include <QPainter>
+#include <QPainterPath>
+#include <QTextLayout>
+
+#include <array>
+#include <bit>
+#include <cmath>
+
+namespace mf {
+
+namespace {
+
+double aLineal(double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); }
+
+// Lo que tiene transparencia se guarda en luz lineal, premultiplicado y en 16 bits flotantes:
+// es la única forma de que las orillas de letras y recortes no se vean oscuras al suavizarse.
+QImage premultiplicadaLineal(const QImage &im)
+{
+    static const auto lineal = [] {
+        std::array<float, 256> t;
+        for (int i = 0; i < 256; ++i)
+            t[size_t(i)] = float(aLineal(i / 255.0));
+        return t;
+    }();
+    QImage r(im.size(), QImage::Format_RGBA16FPx4_Premultiplied);
+    for (int y = 0; y < im.height(); ++y) {
+        const uchar *p = im.constScanLine(y);
+        auto *q = reinterpret_cast<qfloat16 *>(r.scanLine(y));
+        for (int x = 0; x < im.width(); ++x, p += 4, q += 4) {
+            const float a = p[3] / 255.f;
+            for (int k = 0; k < 3; ++k)
+                q[k] = qfloat16(lineal[p[k]] * a);
+            q[3] = qfloat16(a);
+        }
+    }
+    return r;
+}
+
+} // namespace
+
+QImage leerImagen(const QString &ruta, int lado)
+{
+    QImageReader r(ruta);
+    r.setDecideFormatFromContent(true);
+    r.setAutoTransform(true);
+    const QSize t = r.size();
+    if (t.isValid() && std::max(t.width(), t.height()) > lado)
+        r.setScaledSize(t.scaled(lado, lado, Qt::KeepAspectRatio).expandedTo({1, 1}));
+    QImage im = r.read();
+    if (im.isNull()) {
+        qWarning("Imagen: %s: %s", qPrintable(ruta), qPrintable(r.errorString()));
+        return {};
+    }
+    if (std::max(im.width(), im.height()) > lado)
+        im = im.scaled(lado, lado, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    if (im.colorSpace().isValid() && im.colorSpace() != QColorSpace(QColorSpace::SRgb))
+        im = im.convertedToColorSpace(QColorSpace(QColorSpace::SRgb), QImage::Format_RGBA8888);
+    const bool alfa = im.hasAlphaChannel();
+    im.convertTo(alfa ? QImage::Format_RGBA8888 : QImage::Format_RGBX8888);
+    return alfa ? premultiplicadaLineal(im) : im;
+}
+
+// Lector de video de una capa. En la vista previa solo hay una lectura en curso;
+// si la pantalla pide otra mientras tanto, se conserva la última petición.
+struct Almacen::Lector {
+    QMutex uso; // protege `video`
+    std::unique_ptr<LectorVideo> video;
+    // Protegido por m_mutex del almacén:
+    Textura ultima;
+    qint64 pedido = -1;
+    QSize maximo;
+    bool ocupado = false, falla = false;
+};
+
+Almacen::Almacen(QObject *padre) : QObject(padre)
+{
+#ifdef Q_OS_ANDROID
+    m_limite = 256ll << 20;
+#else
+    m_limite = 1024ll << 20;
+#endif
+    // Sin tope artificial para fotos de muchos megapíxeles: se leen ya reducidas.
+    QImageReader::setAllocationLimit(0);
+    m_hilos.setMaxThreadCount(std::max(2, QThread::idealThreadCount() - 1));
+}
+
+Almacen::~Almacen() { m_hilos.waitForDone(); }
+
+void Almacen::guardar(const QString &clave, const Textura &t)
+{
+    if (auto it = m_cache.find(clave); it != m_cache.end())
+        m_bytes -= it->t.imagen.sizeInBytes();
+    m_cache[clave] = {t, ++m_reloj};
+    m_bytes += t.imagen.sizeInBytes();
+    while (m_bytes > m_limite && m_cache.size() > 1) {
+        auto viejo = m_cache.begin();
+        for (auto it = m_cache.begin(); it != m_cache.end(); ++it)
+            if (it->uso < viejo->uso)
+                viejo = it;
+        m_bytes -= viejo->t.imagen.sizeInBytes();
+        m_cache.erase(viejo);
+    }
+}
+
+Textura Almacen::imagen(const Medio &m, int lado, bool esperar)
+{
+    // Se agrupa en potencias de dos para no releer la foto en cada cambio de tamaño.
+    lado = int(std::bit_ceil(unsigned(std::clamp(lado, 128, 16384))));
+    const QString clave = m.ruta + u'@' + QString::number(lado);
+    QMutexLocker l(&m_mutex);
+    if (auto it = m_cache.find(clave); it != m_cache.end()) {
+        it->uso = ++m_reloj;
+        return it->t;
+    }
+    auto cargar = [this, clave, ruta = m.ruta, lado] {
+        Textura t{leerImagen(ruta, lado), 0};
+        QMutexLocker l(&m_mutex);
+        t.version = ++m_version;
+        guardar(clave, t);
+        m_pendientes.remove(clave);
+        return t;
+    };
+    if (esperar) {
+        l.unlock();
+        return cargar();
+    }
+    if (!m_pendientes.contains(clave)) {
+        m_pendientes.insert(clave);
+        m_hilos.start([this, cargar] {
+            cargar();
+            emit listo();
+        });
+    }
+    for (int menor = lado * 2; menor <= 16384; menor *= 2)
+        if (auto it = m_cache.constFind(m.ruta + u'@' + QString::number(menor)); it != m_cache.cend())
+            return it->t;
+    for (int menor = lado / 2; menor >= 128; menor /= 2)
+        if (auto it = m_cache.constFind(m.ruta + u'@' + QString::number(menor)); it != m_cache.cend())
+            return it->t;
+    return {};
+}
+
+void Almacen::decodificar(const std::shared_ptr<Lector> &lector, const Medio &m, qint64 t, QSize maximo)
+{
+    QMutexLocker uso(&lector->uso);
+    try {
+        if (!lector->video)
+            lector->video = std::make_unique<LectorVideo>(m.ruta);
+        bool cambio = false;
+        const QImage im = lector->video->en(t, maximo, &cambio);
+        QMutexLocker l(&m_mutex);
+        if (cambio || lector->ultima.imagen.isNull())
+            lector->ultima = {im, ++m_version};
+    } catch (const ff::Error &e) {
+        qWarning("Video: %s: %s", qPrintable(m.ruta), e.what());
+        QMutexLocker l(&m_mutex);
+        lector->falla = true;
+    }
+}
+
+Textura Almacen::video(const QString &capa, const Medio &m, qint64 t, QSize maximo, bool esperar)
+{
+    const QString clave = capa + u'@' + m.ruta;
+    QMutexLocker l(&m_mutex);
+    std::shared_ptr<Lector> &r = m_videos[clave];
+    if (!r)
+        r = std::make_shared<Lector>();
+    const std::shared_ptr<Lector> lector = r;
+    if (lector->falla)
+        return lector->ultima;
+    if (esperar) {
+        l.unlock();
+        decodificar(lector, m, t, maximo);
+        l.relock();
+        return lector->ultima;
+    }
+    if (lector->pedido != t || lector->maximo != maximo) {
+        lector->pedido = t;
+        lector->maximo = maximo;
+        if (!lector->ocupado) {
+            lector->ocupado = true;
+            m_hilos.start([this, lector, m] {
+                while (true) {
+                    m_mutex.lock();
+                    const qint64 t = lector->pedido;
+                    const QSize maximo = lector->maximo;
+                    m_mutex.unlock();
+                    decodificar(lector, m, t, maximo);
+                    QMutexLocker l(&m_mutex);
+                    if (lector->falla || (lector->pedido == t && lector->maximo == maximo)) {
+                        lector->ocupado = false;
+                        break;
+                    }
+                }
+                emit listo();
+            });
+        }
+    }
+    return lector->ultima;
+}
+
+void Almacen::olvidarVideos()
+{
+    QMutexLocker l(&m_mutex);
+    m_videos.clear();
+}
+
+void Almacen::olvidar(const QString &ruta)
+{
+    QMutexLocker l(&m_mutex);
+    for (auto it = m_cache.begin(); it != m_cache.end();) {
+        if (it.key().startsWith(ruta + u'@')) {
+            m_bytes -= it->t.imagen.sizeInBytes();
+            it = m_cache.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Texto
+//
+// El acomodo se calcula siempre para un lienzo de 1080 de alto y luego se escala.
+// Así los renglones se cortan igual en la vista previa, en 1080p y en 4K.
+
+namespace {
+
+constexpr double altoReferencia = 1080;
+
+struct Acomodo {
+    QPainterPath letras;
+    QSizeF tamano;
+    double margen;
+};
+
+Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
+{
+    const double ancho = altoReferencia * lienzo.width() / lienzo.height() * 0.9;
+    QFont f(e.fuente);
+    f.setPixelSize(std::max(1, int(std::lround(e.tamano * altoReferencia))));
+    f.setWeight(e.negrita ? QFont::Bold : QFont::Normal);
+    f.setItalic(e.cursiva);
+    f.setHintingPreference(QFont::PreferNoHinting);
+    f.setStyleStrategy(QFont::NoSubpixelAntialias);
+
+    QTextOption op;
+    op.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    Acomodo r;
+    const QFontMetricsF fm(f);
+    double y = 0, mayor = 1;
+    struct Renglon {
+        QPainterPath camino;
+        double ancho;
+        QPointF en;
+    };
+    QList<Renglon> renglones;
+    const QString contenido = e.contenido.isEmpty() ? QStringLiteral(" ") : e.contenido;
+    for (const QString &parrafo : contenido.split(u'\n')) {
+        QTextLayout tl(parrafo, f);
+        tl.setTextOption(op);
+        tl.beginLayout();
+        for (QTextLine linea = tl.createLine(); linea.isValid(); linea = tl.createLine()) {
+            linea.setLineWidth(ancho);
+            QPainterPath c;
+            c.addText(0, 0, f, parrafo.mid(linea.textStart(), linea.textLength()).trimmed());
+            renglones.append({c, linea.naturalTextWidth(), {0, y + fm.ascent()}});
+            mayor = std::max(mayor, linea.naturalTextWidth());
+            y += fm.height();
+        }
+        tl.endLayout();
+    }
+    // Espacio para la sombra y para letras que sobresalen de su caja.
+    r.margen = f.pixelSize() * 0.25;
+    for (Renglon &g : renglones) {
+        const double x = (mayor - g.ancho) * e.alineacion / 2;
+        r.letras.addPath(g.camino.translated(r.margen + x, r.margen + g.en.y()));
+    }
+    r.letras.setFillRule(Qt::WindingFill);
+    r.tamano = QSizeF(mayor + 2 * r.margen, y + 2 * r.margen);
+    return r;
+}
+
+void desenfocar(QImage &im, int radio)
+{
+    // Tres pasadas de promedio móvil se aproximan a un desenfoque gaussiano.
+    const int w = im.width(), h = im.height();
+    std::vector<uchar> linea(size_t(std::max(w, h)));
+    auto pasar = [&](uchar *p, int paso, int n) {
+        for (int i = 0; i < n; ++i)
+            linea[size_t(i)] = p[qsizetype(i) * paso];
+        int suma = 0;
+        for (int i = -radio; i <= radio; ++i)
+            suma += i >= 0 && i < n ? linea[size_t(i)] : 0;
+        for (int i = 0; i < n; ++i) {
+            p[qsizetype(i) * paso] = uchar(suma / (2 * radio + 1));
+            suma += (i + radio + 1 < n ? linea[size_t(i + radio + 1)] : 0) - (i - radio >= 0 ? linea[size_t(i - radio)] : 0);
+        }
+    };
+    for (int k = 0; k < 3; ++k) {
+        for (int y = 0; y < h; ++y)
+            pasar(im.scanLine(y), 1, w);
+        for (int x = 0; x < w; ++x)
+            pasar(im.bits() + x, int(im.bytesPerLine()), h);
+    }
+}
+
+} // namespace
+
+QSizeF Almacen::medirTexto(const EstiloTexto &e, QSizeF lienzo)
+{
+    return acomodar(e, lienzo).tamano * (lienzo.height() / altoReferencia);
+}
+
+Textura Almacen::texto(const EstiloTexto &e, QSizeF lienzo, double detalle)
+{
+    const Acomodo a = acomodar(e, lienzo);
+    double escala = lienzo.height() / altoReferencia * detalle;
+    escala = std::min(escala, 8192 / std::max(a.tamano.width(), a.tamano.height()));
+    const QString clave = QStringLiteral("texto@%1|%2|%3|%4|%5%6%7|%8|%9")
+                              .arg(e.contenido, e.fuente, e.color.name(QColor::HexArgb))
+                              .arg(e.tamano)
+                              .arg(e.alineacion)
+                              .arg(e.negrita)
+                              .arg(e.cursiva)
+                              .arg(e.sombra)
+                              .arg(escala, 0, 'f', 3)
+                          + QString::number(lienzo.width() / lienzo.height(), 'f', 4);
+    {
+        QMutexLocker l(&m_mutex);
+        if (auto it = m_cache.find(clave); it != m_cache.end()) {
+            it->uso = ++m_reloj;
+            return it->t;
+        }
+    }
+    const QSize px = (a.tamano * escala).toSize().expandedTo({1, 1});
+    auto pintar = [&](QImage &im, QColor color, double dy) {
+        QPainter p(&im);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(px.width() / a.tamano.width(), px.height() / a.tamano.height());
+        p.translate(0, dy);
+        p.fillPath(a.letras, color);
+    };
+    QImage im(px, QImage::Format_ARGB32_Premultiplied);
+    im.fill(Qt::transparent);
+    if (e.sombra) {
+        QImage sombra(px, QImage::Format_Alpha8);
+        sombra.fill(0);
+        pintar(sombra, Qt::black, a.margen * 0.16);
+        desenfocar(sombra, std::max(1, int(a.margen * 0.16 * escala)));
+        QImage negra(px, QImage::Format_ARGB32_Premultiplied);
+        negra.fill(QColor(0, 0, 0, 190));
+        negra.setAlphaChannel(sombra);
+        QPainter p(&im);
+        p.setOpacity(0.75);
+        p.drawImage(0, 0, negra);
+    }
+    pintar(im, e.color, 0);
+    im.convertTo(QImage::Format_RGBA8888);
+    const QImage lineal = premultiplicadaLineal(im);
+
+    QMutexLocker l(&m_mutex);
+    const Textura t{lineal, ++m_version};
+    guardar(clave, t);
+    return t;
+}
+
+} // namespace mf

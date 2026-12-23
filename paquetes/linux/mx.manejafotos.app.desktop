@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Maneja-Fotos-MX
+GenericName=Pases de diapositivas
+Comment=Crea pases de diapositivas con fotos, video, música y títulos
+Exec=maneja-fotos-mx %f
+Icon=mx.manejafotos.app
+Categories=AudioVideo;Video;AudioVideoEditing;Graphics;
+MimeType=application/x-maneja-fotos-mx;
+StartupWMClass=maneja-fotos-mx

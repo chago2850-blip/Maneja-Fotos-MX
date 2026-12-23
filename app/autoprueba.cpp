@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "autoprueba.h"
+#include "medios/ff.h"
+#include "medios/mezclador.h"
+#include "nucleo/archivo.h"
+#include "render/compositor.h"
+#include "render/exportador.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QPainter>
+
+#include <cmath>
+#include <numbers>
+
+namespace mf {
+
+namespace {
+
+int fallas = 0;
+QFile registro;
+
+void decir(const QString &s)
+{
+    // En Android stderr no llega a ningún lado; el registro del sistema sí.
+    qInfo("AUTOPRUEBA %s", qPrintable(s));
+    // En Windows la app no tiene consola: queda además en registro.txt.
+    registro.write(s.toUtf8() + '\n');
+    registro.flush();
+}
+
+void comprobar(bool bien, const QString &que)
+{
+    decir((bien ? QStringLiteral("BIEN  ") : QStringLiteral("FALLA ")) + que);
+    fallas += !bien;
+}
+
+QImage foto(QColor fondo, QColor marca, QSize t)
+{
+    QImage im(t, QImage::Format_RGB32);
+    im.fill(fondo);
+    QPainter p(&im);
+    p.fillRect(0, 0, t.width() / 4, t.height() / 4, marca); // esquina superior izquierda
+    return im;
+}
+
+void escribirTono(const QString &ruta, double segundos, double hz)
+{
+    QByteArray pcm;
+    const int n = int(segundos * muestreo);
+    pcm.reserve(n * 4);
+    for (int i = 0; i < n; ++i) {
+        const auto v = qint16(std::sin(2 * std::numbers::pi * hz * i / muestreo) * 12000);
+        const char b[] = {char(v), char(v >> 8), char(v), char(v >> 8)};
+        pcm.append(b, 4);
+    }
+    auto le = [](quint32 v, int bytes) {
+        QByteArray r;
+        for (int i = 0; i < bytes; ++i)
+            r.append(char(v >> (8 * i)));
+        return r;
+    };
+    QFile f(ruta);
+    if (!f.open(QIODevice::WriteOnly))
+        return;
+    f.write("RIFF" + le(quint32(pcm.size() + 36), 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(2, 2) + le(muestreo, 4)
+            + le(muestreo * 4, 4) + le(4, 2) + le(16, 2) + "data" + le(quint32(pcm.size()), 4) + pcm);
+}
+
+bool parecido(QColor a, QColor b, int margen)
+{
+    return std::abs(a.red() - b.red()) <= margen && std::abs(a.green() - b.green()) <= margen
+           && std::abs(a.blue() - b.blue()) <= margen;
+}
+
+QString ver(QColor c) { return c.name(); }
+
+double diferencia(const QImage &a, const QImage &b)
+{
+    double s = 0;
+    qint64 n = 0;
+    for (int y = 0; y < a.height(); y += 3)
+        for (int x = 0; x < a.width(); x += 3, ++n) {
+            const QRgb p = a.pixel(x, y), q = b.pixel(x, y);
+            s += std::abs(qRed(p) - qRed(q)) + std::abs(qGreen(p) - qGreen(q)) + std::abs(qBlue(p) - qBlue(q));
+        }
+    return s / double(n) / 3;
+}
+
+} // namespace
+
+int autoprueba(const QString &carpeta)
+{
+    fallas = 0;
+    QDir().mkpath(carpeta);
+    const QDir dir(carpeta);
+    registro.setFileName(dir.filePath("registro.txt"));
+    if (!registro.open(QIODevice::WriteOnly))
+        qWarning("No se pudo crear %s", qPrintable(registro.fileName()));
+    const QSize lienzo(640, 360);
+    const QColor rojo(200, 40, 40), verde(40, 160, 60), azul(40, 60, 200), blanco(250, 250, 250);
+
+    foto(rojo, blanco, {1600, 900}).save(dir.filePath("1.jpg"), "JPG", 95);
+    foto(verde, blanco, {1200, 900}).save(dir.filePath("2.png"));
+    escribirTono(dir.filePath("tono.wav"), 3, 440);
+    const auto superficie = superficieOculta();
+
+    // Primero se fabrica un video, que después se usa como medio.
+    {
+        Proyecto v = Proyecto::nuevo();
+        v.lienzo = lienzo;
+        Diapositiva d;
+        d.id = nuevoId();
+        d.fondo = azul;
+        d.duracion = 3 * baseTiempo;
+        v.diapositivas = {d};
+        AjustesVideo a;
+        a.tamano = lienzo;
+        const auto r = exportar(v, dir.filePath("clip.mp4"), a, superficie.get(), [](double) { return true; });
+        comprobar(r.bien, QStringLiteral("exportar con x264: %1").arg(r.bien ? r.motor : r.error));
+        if (!r.bien)
+            return fallas;
+    }
+
+    Proyecto p = Proyecto::nuevo();
+    p.lienzo = lienzo;
+    for (const char *n : {"1.jpg", "2.png", "clip.mp4", "tono.wav"}) {
+        QString error;
+        const auto m = analizarMedio(dir.filePath(QLatin1String(n)), &error);
+        comprobar(m.has_value(), QStringLiteral("leer %1 %2").arg(QLatin1String(n), error));
+        if (!m)
+            return fallas;
+        p.medios.append(*m);
+    }
+    comprobar(p.medios[2].tipo == TipoMedio::Video && std::abs(p.medios[2].duracion - 3 * baseTiempo) < baseTiempo / 10,
+              QStringLiteral("duración del video: %1 s").arg(aSegundos(p.medios[2].duracion)));
+    const auto &tipos = transiciones();
+    for (int i = 0; i < 7; ++i) {
+        Diapositiva d;
+        d.id = nuevoId();
+        d.duracion = 2 * baseTiempo;
+        d.transicion.tipo = QLatin1String(tipos[size_t(i) % tipos.size()].id);
+        d.transicion.duracion = baseTiempo * 8 / 10;
+        Capa c;
+        c.id = nuevoId();
+        const int medio = i % 3;
+        c.medio = p.medios[medio].id;
+        c.tipo = medio == 2 ? TipoCapa::Video : TipoCapa::Imagen;
+        d.capas.append(c);
+        if (i == 0) {
+            Capa t;
+            t.id = nuevoId();
+            t.tipo = TipoCapa::Texto;
+            t.texto.contenido = QStringLiteral("Ñandú");
+            t.texto.sombra = false;
+            t.texto.tamano = 0.3;
+            t.giro.animar(0, 10, d.duracion);
+            d.capas.append(t);
+        }
+        p.diapositivas.append(d);
+    }
+    PistaAudio musica;
+    musica.id = nuevoId();
+    musica.medio = p.medios[3].id;
+    musica.repetir = true;
+    p.audio.append(musica);
+
+    const QString archivo = dir.filePath("prueba.mfmx");
+    QString error;
+    comprobar(guardarProyecto(p, archivo, &error), QStringLiteral("guardar proyecto %1").arg(error));
+    auto abierto = abrirProyecto(archivo, &error);
+    comprobar(abierto && abierto->diapositivas.size() == 7 && abierto->duracion() == p.duracion(),
+              QStringLiteral("abrir proyecto %1").arg(error));
+    if (!abierto)
+        return fallas;
+
+    try {
+        Almacen almacen;
+        Dibujante dib(superficie.get(), &almacen, lienzo);
+        decir(QStringLiteral("motor gráfico: %1").arg(dib.motor()));
+        const QImage im = dib.imagen(p, 0);
+        comprobar(parecido(im.pixelColor(600, 340), rojo, 4), QStringLiteral("color de la foto: %1").arg(ver(im.pixelColor(600, 340))));
+        comprobar(parecido(im.pixelColor(10, 10), blanco, 4), QStringLiteral("orientación: %1").arg(ver(im.pixelColor(10, 10))));
+        int claros = 0;
+        for (int x = 0; x < 640; ++x)
+            claros += parecido(im.pixelColor(x, 180), blanco, 20);
+        comprobar(claros > 60, QStringLiteral("texto visible: %1 puntos").arg(claros));
+        for (int i = 1; i < 7; ++i) {
+            const qint64 a = p.inicio(i), s = p.solape(i);
+            if (!s)
+                continue;
+            const QImage antes = dib.imagen(p, a), medio = dib.imagen(p, a + s / 2), despues = dib.imagen(p, a + s);
+            const double x = diferencia(antes, medio), y = diferencia(medio, despues);
+            comprobar(x > 3 && y > 3, QStringLiteral("transición %1: %2 / %3").arg(p.diapositivas[i].transicion.tipo).arg(x, 0, 'f', 1).arg(y, 0, 'f', 1));
+            medio.save(dir.filePath(QStringLiteral("transicion-%1.png").arg(p.diapositivas[i].transicion.tipo)));
+        }
+    } catch (const std::exception &e) {
+        comprobar(false, QString::fromUtf8(e.what()));
+    }
+
+    for (const bool equipo : {false, true}) {
+#ifndef Q_OS_ANDROID
+        if (equipo)
+            continue;
+#endif
+        AjustesVideo a;
+        a.tamano = lienzo;
+        a.preferirEquipo = equipo;
+        QElapsedTimer reloj;
+        reloj.start();
+        const QString mp4 = dir.filePath(equipo ? "pase-equipo.mp4" : "pase.mp4");
+        const auto r = exportar(*abierto, mp4, a, superficie.get(), [](double) { return true; });
+        comprobar(r.bien, QStringLiteral("exportar el pase con %1: %2 cuadros en %3 ms %4").arg(r.codificador).arg(r.cuadros).arg(reloj.elapsed()).arg(r.error));
+        if (!r.bien)
+            continue;
+        const auto m = analizarMedio(mp4, &error);
+        comprobar(m && std::abs(m->duracion - p.duracion()) < baseTiempo / 10,
+                  QStringLiteral("duración: %1 s, esperada %2 s").arg(m ? aSegundos(m->duracion) : -1).arg(aSegundos(p.duracion())));
+        try {
+            LectorVideo v(mp4);
+            bool cambio;
+            const QColor c1 = v.en(baseTiempo / 2, lienzo, &cambio).pixelColor(600, 340);
+            const QColor c2 = v.en(p.inicio(1) + baseTiempo * 3 / 2, lienzo, &cambio).pixelColor(600, 340);
+            const QColor c3 = v.en(p.inicio(2) + baseTiempo, lienzo, &cambio).pixelColor(600, 340);
+            const QColor c4 = v.en(baseTiempo / 2, lienzo, &cambio).pixelColor(600, 340); // retroceder
+            comprobar(parecido(c1, rojo, 14) && parecido(c2, verde, 14) && parecido(c3, azul, 14) && parecido(c4, rojo, 14),
+                      QStringLiteral("colores y orden en el video: %1 %2 %3 %4").arg(ver(c1), ver(c2), ver(c3), ver(c4)));
+            LectorAudio s(mp4);
+            std::vector<float> b(muestreo * 2);
+            s.leer(muestreo * 3 / 2, muestreo, b.data());
+            double e = 0;
+            int cruces = 0;
+            for (int i = 1; i < muestreo; ++i) {
+                e += b[size_t(i) * 2] * b[size_t(i) * 2];
+                cruces += b[size_t(i) * 2 - 2] < 0 && b[size_t(i) * 2] >= 0;
+            }
+            comprobar(std::sqrt(e / muestreo) > 0.1 && std::abs(cruces - 440) < 25,
+                      QStringLiteral("música: volumen %1, tono %2 Hz").arg(std::sqrt(e / muestreo), 0, 'f', 2).arg(cruces));
+        } catch (const std::exception &e) {
+            comprobar(false, QString::fromUtf8(e.what()));
+        }
+    }
+    decir(fallas ? QStringLiteral("TERMINADA CON %1 FALLAS").arg(fallas) : QStringLiteral("TERMINADA SIN FALLAS"));
+    registro.close();
+    return fallas;
+}
+
+} // namespace mf

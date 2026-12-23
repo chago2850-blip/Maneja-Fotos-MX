@@ -1,0 +1,237 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Compilar
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: compilar-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  QT: 6.12.1
+  AQT: aqtinstall==3.3.0
+  MODULOS: qtshadertools qtimageformats
+
+jobs:
+  linux:
+    name: Linux
+    # La versión más antigua disponible, para que el paquete sirva en más distribuciones.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm ninja-build xvfb libgl-dev libegl-dev libopengl-dev libvulkan-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-image0 libxcb-randr0 libxcb-render-util0 libgl1-mesa-dri libfuse2 librsvg2-bin
+      - uses: actions/cache@v6
+        id: ff
+        with:
+          path: ffmpeg
+          key: ffmpeg-linux-${{ hashFiles('paquetes/ffmpeg/construir.sh') }}
+      - name: FFmpeg
+        if: steps.ff.outputs.cache-hit != 'true'
+        run: paquetes/ffmpeg/construir.sh linux ffmpeg
+      - uses: actions/cache@v6
+        id: qt
+        with:
+          path: ~/Qt
+          key: qt-linux-${{ env.QT }}
+      - name: Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: pipx run --spec "$AQT" aqt install-qt linux desktop $QT linux_gcc_64 -m $MODULOS -O ~/Qt
+      - name: Compilar
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/Qt/$QT/gcc_64 -DMFMX_FFMPEG=$PWD/ffmpeg -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+      - name: Pruebas
+        run: xvfb-run -a ctest --test-dir build --output-on-failure
+      - name: Paquetes
+        run: paquetes/linux/empaquetar.sh build $HOME/Qt/$QT/gcc_64 salida
+      - name: Probar el AppImage
+        run: |
+          chmod +x salida/*.AppImage
+          env -u LD_LIBRARY_PATH xvfb-run -a salida/*.AppImage --appimage-extract-and-run --autoprueba
+      - name: Instalar y probar el .deb
+        run: |
+          sudo apt-get install -y ./salida/*.deb
+          mv ~/Qt ~/Qt-oculto
+          xvfb-run -a maneja-fotos-mx --autoprueba
+      - uses: actions/upload-artifact@v7
+        with: { name: linux, path: salida/*, if-no-files-found: error }
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: ff
+        with:
+          path: ffmpeg
+          key: ffmpeg-windows-${{ hashFiles('paquetes/ffmpeg/construir.sh', 'paquetes/windows/ffmpeg.cmd') }}
+      - name: FFmpeg
+        if: steps.ff.outputs.cache-hit != 'true'
+        shell: cmd
+        run: paquetes\windows\ffmpeg.cmd "%CD%\ffmpeg"
+      - uses: actions/cache@v6
+        id: qt
+        with:
+          path: C:\Qt
+          key: qt-windows-${{ env.QT }}
+      - name: Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        shell: bash
+        run: pipx run --spec "$AQT" aqt install-qt windows desktop $QT win64_msvc2022_64 -m $MODULOS -O 'C:\Qt'
+      - name: Compilar
+        shell: bash
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=C:/Qt/$QT/msvc2022_64" "-DMFMX_FFMPEG=$(cygpath -m "$PWD")/ffmpeg"
+          cmake --build build --config Release --parallel
+      - name: Pruebas
+        shell: bash
+        run: |
+          export PATH="/c/Qt/$QT/msvc2022_64/bin:$PATH"
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Paquetes
+        shell: pwsh
+        run: paquetes\windows\empaquetar.ps1 -Compilado build\app\Release -Qt "C:\Qt\$env:QT\msvc2022_64" -Salida salida
+      - name: Instalar y probar
+        shell: pwsh
+        run: |
+          Rename-Item C:\Qt C:\Qt-oculto
+          $i = Start-Process (Get-Item salida\*-instalador.exe) -ArgumentList '/S' -Wait -PassThru
+          if ($i.ExitCode) { throw "El instalador terminó con $($i.ExitCode)" }
+          $p = Start-Process "$env:ProgramFiles\Maneja-Fotos-MX\maneja-fotos-mx.exe" -ArgumentList '--autoprueba' -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); $codigo = 'tiempo agotado' } else { $codigo = $p.ExitCode }
+          Get-Content "$env:TEMP\mfmx-autoprueba\registro.txt" -Encoding utf8
+          if ("$codigo" -ne '0') { throw "Autoprueba: $codigo" }
+      - uses: actions/upload-artifact@v7
+        with: { name: windows, path: salida/*, if-no-files-found: error }
+
+  macos:
+    name: macOS (${{ matrix.arq }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arq: arm64, maquina: macos-15 }
+          - { arq: x86_64, maquina: macos-15-intel }
+    runs-on: ${{ matrix.maquina }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.4"
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install nasm ninja pkgconf
+      - uses: actions/cache@v6
+        id: ff
+        with:
+          path: ffmpeg
+          key: ffmpeg-macos-${{ matrix.arq }}-${{ hashFiles('paquetes/ffmpeg/construir.sh') }}
+      - name: FFmpeg
+        if: steps.ff.outputs.cache-hit != 'true'
+        run: bash paquetes/ffmpeg/construir.sh macos ffmpeg
+      - uses: actions/cache@v6
+        id: qt
+        with:
+          path: ~/Qt
+          key: qt-macos-${{ env.QT }}
+      - name: Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: pipx run --spec "$AQT" aqt install-qt mac desktop $QT clang_64 -m $MODULOS -O ~/Qt
+      - name: Compilar
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/Qt/$QT/macos -DMFMX_FFMPEG=$PWD/ffmpeg \
+            -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arq }} -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+          cmake --build build
+      - name: Pruebas
+        run: ctest --test-dir build --output-on-failure
+      - name: Paquete
+        run: paquetes/macos/empaquetar.sh build $HOME/Qt/$QT/macos salida ${{ matrix.arq }}
+      - name: Instalar y probar
+        run: |
+          mv ~/Qt ~/Qt-oculto
+          hdiutil attach salida/*.dmg -mountpoint /tmp/dmg
+          cp -R /tmp/dmg/Maneja-Fotos-MX.app /Applications/
+          hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict /Applications/Maneja-Fotos-MX.app
+          /Applications/Maneja-Fotos-MX.app/Contents/MacOS/Maneja-Fotos-MX --autoprueba
+      - uses: actions/upload-artifact@v7
+        with: { name: "macos-${{ matrix.arq }}", path: salida/*, if-no-files-found: error }
+
+  android:
+    name: Android (${{ matrix.abi }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, kit: android_arm64_v8a, tipo: Release }
+          # Solo para el emulador, que corre en máquinas x86_64.
+          - { abi: x86_64, kit: android_x86_64, tipo: Debug }
+    runs-on: ubuntu-24.04
+    env:
+      NDK: 30.0.16248370
+      PLATAFORMA: android-37
+      HERRAMIENTAS: 37.0.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm ninja-build libgl-dev libegl-dev
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -E 'platforms;android-3[6-9]|build-tools;3[6-9]|ndk;(29|30)' | sort -u
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK" "platforms;$PLATAFORMA" "build-tools;$HERRAMIENTAS" > /dev/null
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
+      - uses: actions/cache@v6
+        id: ff
+        with:
+          path: ffmpeg
+          key: ffmpeg-android-${{ matrix.abi }}-${{ env.NDK }}-${{ hashFiles('paquetes/ffmpeg/construir.sh') }}
+      - name: FFmpeg
+        if: steps.ff.outputs.cache-hit != 'true'
+        run: paquetes/ffmpeg/construir.sh android-${{ matrix.abi }} ffmpeg
+      - uses: actions/cache@v6
+        id: qt
+        with:
+          path: ~/Qt
+          key: qt-android-${{ matrix.abi }}-${{ env.QT }}
+      - name: Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          pipx run --spec "$AQT" aqt install-qt linux desktop $QT linux_gcc_64 -m $MODULOS -O ~/Qt
+          pipx run --spec "$AQT" aqt install-qt all_os android $QT ${{ matrix.kit }} -m $MODULOS -O ~/Qt
+      - name: Compilar
+        run: |
+          chmod +x ~/Qt/$QT/${{ matrix.kit }}/bin/*
+          ~/Qt/$QT/${{ matrix.kit }}/bin/qt-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.tipo }} \
+            -DQT_HOST_PATH=$HOME/Qt/$QT/gcc_64 -DANDROID_SDK_ROOT=$ANDROID_HOME -DANDROID_NDK_ROOT=$ANDROID_NDK_ROOT \
+            -DMFMX_FFMPEG=$PWD/ffmpeg
+          cmake --build build --target apk
+          find build -name '*.apk'
+      - name: Firmar
+        if: matrix.tipo == 'Release'
+        env:
+          LLAVE: ${{ secrets.ANDROID_LLAVE_BASE64 }}
+          CLAVE: ${{ secrets.ANDROID_LLAVE_CLAVE }}
+        run: paquetes/android/firmar.sh build $ANDROID_HOME/build-tools/$HERRAMIENTAS salida ${{ matrix.abi }}
+      - uses: actions/upload-artifact@v7
+        if: matrix.tipo == 'Release'
+        with: { name: android, path: salida/*, if-no-files-found: error }
+      - name: Probar en el emulador
+        if: matrix.abi == 'x86_64'
+        run: paquetes/android/probar.sh build
+      - uses: actions/upload-artifact@v7
+        if: matrix.abi == 'x86_64' && !cancelled()
+        with: { name: prueba-android, path: prueba-android/*, if-no-files-found: warn }

@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "medios/lectores.h"
+
+#include <QHash>
+#include <QMutex>
+#include <QObject>
+#include <QThreadPool>
+
+namespace mf {
+
+struct Textura {
+    // Opaca: RGBA de 8 bits en sRGB. Con transparencia: 16 bits flotantes, luz lineal, premultiplicada.
+    QImage imagen;
+    quint64 version = 0; // cambia cuando cambia la imagen
+};
+
+// Entrega las imágenes de fotos, videos y textos a cualquier hilo.
+// Con `esperar` devuelve siempre la definitiva (exportación); sin él devuelve
+// lo mejor que tenga y avisa con listo() cuando llegue algo mejor (vista previa).
+class Almacen : public QObject {
+    Q_OBJECT
+public:
+    explicit Almacen(QObject *padre = nullptr);
+    ~Almacen() override;
+
+    Textura imagen(const Medio &m, int lado, bool esperar);
+    Textura video(const QString &capa, const Medio &m, qint64 t, QSize maximo, bool esperar);
+    Textura texto(const EstiloTexto &e, QSizeF lienzo, double detalle);
+    // Tamaño del texto en píxeles del lienzo.
+    static QSizeF medirTexto(const EstiloTexto &e, QSizeF lienzo);
+
+    void olvidarVideos();
+    void olvidar(const QString &medio);
+
+signals:
+    void listo();
+
+private:
+    struct Guardada {
+        Textura t;
+        quint64 uso = 0;
+    };
+    struct Lector;
+    void guardar(const QString &clave, const Textura &t);
+    void decodificar(const std::shared_ptr<Lector> &l, const Medio &m, qint64 t, QSize maximo);
+
+    QMutex m_mutex;
+    QHash<QString, Guardada> m_cache;
+    QHash<QString, std::shared_ptr<Lector>> m_videos;
+    QSet<QString> m_pendientes;
+    qint64 m_bytes = 0, m_limite;
+    quint64 m_reloj = 0, m_version = 0;
+    QThreadPool m_hilos;
+};
+
+QImage leerImagen(const QString &ruta, int lado);
+
+} // namespace mf

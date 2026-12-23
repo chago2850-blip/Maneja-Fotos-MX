@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "almacen.h"
+#include "medios/codificador.h"
+
+#include <QOffscreenSurface>
+#include <QThread>
+
+#include <atomic>
+#include <functional>
+#include <memory>
+
+class QRhi;
+
+namespace mf {
+
+// Superficie que OpenGL necesita para dibujar sin ventana. Se crea en el hilo principal.
+std::unique_ptr<QOffscreenSurface> superficieOculta();
+std::unique_ptr<QRhi> crearRhi(QOffscreenSurface *superficie);
+
+// Dibuja cuadros sin ventana y los devuelve como imágenes. Para pruebas y exportación.
+class Dibujante {
+public:
+    Dibujante(QOffscreenSurface *superficie, Almacen *almacen, QSize tamano); // lanza std::runtime_error
+    ~Dibujante();
+    // Los datos valen hasta la llamada siguiente. `invertido`: el primer renglón es el de abajo.
+    const QByteArray &cuadro(const Proyecto &p, qint64 t, bool *invertido);
+    QImage imagen(const Proyecto &p, qint64 t);
+    QString motor() const;
+
+private:
+    struct Interno;
+    std::unique_ptr<Interno> d;
+};
+
+struct ResultadoExportacion {
+    bool bien = false;
+    bool cancelada = false;
+    QString error, motor, codificador;
+    qint64 cuadros = 0;
+};
+
+// Hace la exportación completa en el hilo que la llama.
+ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, AjustesVideo ajustes, QOffscreenSurface *superficie,
+                              const std::function<bool(double)> &avance);
+
+class HiloExportacion : public QThread {
+    Q_OBJECT
+public:
+    HiloExportacion(const Proyecto &p, const QString &ruta, const AjustesVideo &a, QObject *padre = nullptr);
+    ~HiloExportacion() override;
+    void cancelar() { m_cancelar = true; }
+    ResultadoExportacion resultado; // válido al emitirse finished()
+
+signals:
+    void avance(double fraccion);
+
+protected:
+    void run() override;
+
+private:
+    Proyecto m_proyecto;
+    QString m_ruta;
+    AjustesVideo m_ajustes;
+    std::unique_ptr<QOffscreenSurface> m_superficie;
+    std::atomic_bool m_cancelar = false;
+};
+
+} // namespace mf

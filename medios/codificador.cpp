@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "codificador.h"
+#include "ff.h"
+#include "lectores.h"
+
+#include <QFile>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace mf {
+
+using namespace ff;
+
+struct Codificador::Interno {
+    QString ruta, temporal;
+    AVFormatContext *f = nullptr;
+    Codec cv, ca;
+    AVStream *sv = nullptr, *sa = nullptr;
+    Cuadro qv{av_frame_alloc()}, qa{av_frame_alloc()};
+    Paquete paquete{av_packet_alloc()};
+    Escala escala;
+    std::vector<float> resto; // audio que aún no completa un cuadro AAC
+    qint64 nv = 0, na = 0;
+    bool terminado = false;
+
+    ~Interno()
+    {
+        if (f) {
+            avio_closep(&f->pb);
+            avformat_free_context(f);
+        }
+        if (!terminado && !temporal.isEmpty())
+            QFile::remove(temporal);
+    }
+
+    bool abrirVideo(const char *nombre, const AjustesVideo &a)
+    {
+        const AVCodec *c = avcodec_find_encoder_by_name(nombre);
+        if (!c)
+            return false;
+        cv.reset(avcodec_alloc_context3(c));
+        cv->width = a.tamano.width();
+        cv->height = a.tamano.height();
+        cv->time_base = {a.cuadrosDen, a.cuadrosNum};
+        cv->framerate = {a.cuadrosNum, a.cuadrosDen};
+        cv->gop_size = std::max(1, a.cuadrosNum * 2 / a.cuadrosDen);
+        cv->pix_fmt = AV_PIX_FMT_YUV420P;
+        cv->color_range = AVCOL_RANGE_MPEG;
+        cv->colorspace = AVCOL_SPC_BT709;
+        cv->color_primaries = AVCOL_PRI_BT709;
+        cv->color_trc = AVCOL_TRC_BT709;
+        if (f->oformat->flags & AVFMT_GLOBALHEADER)
+            cv->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+        AVDictionary *op = nullptr;
+        if (qstrcmp(nombre, "libx264") == 0) {
+            av_dict_set_int(&op, "crf", a.calidad, 0);
+            av_dict_set(&op, "preset", a.velocidad.toLatin1().constData(), 0);
+        } else {
+            // El codificador del dispositivo trabaja por tasa de bits, no por calidad.
+            const double pixeles = double(cv->width) * cv->height * a.cuadrosNum / a.cuadrosDen;
+            cv->bit_rate = int64_t(pixeles * 0.16 * std::pow(2.0, (20 - a.calidad) / 6.0));
+            cv->pix_fmt = AV_PIX_FMT_NV12;
+        }
+        const int r = avcodec_open2(cv.get(), c, &op);
+        av_dict_free(&op);
+        if (r < 0)
+            cv.reset();
+        return r >= 0;
+    }
+
+    void enviar(AVCodecContext *c, AVStream *s, AVFrame *cuadro)
+    {
+        revisar(avcodec_send_frame(c, cuadro), "No se pudo codificar");
+        while (true) {
+            const int r = avcodec_receive_packet(c, paquete.get());
+            if (r == AVERROR(EAGAIN) || r == AVERROR_EOF)
+                return;
+            revisar(r, "No se pudo codificar");
+            av_packet_rescale_ts(paquete.get(), c->time_base, s->time_base);
+            paquete->stream_index = s->index;
+            revisar(av_interleaved_write_frame(f, paquete.get()), "No se pudo escribir el video");
+        }
+    }
+
+    void cuadroAudio(const float *estereo, int n)
+    {
+        revisar(av_frame_make_writable(qa.get()), "Sin memoria");
+        auto *i = reinterpret_cast<float *>(qa->data[0]);
+        auto *d = reinterpret_cast<float *>(qa->data[1]);
+        for (int k = 0; k < n; ++k) {
+            i[k] = estereo[k * 2];
+            d[k] = estereo[k * 2 + 1];
+        }
+        qa->nb_samples = n;
+        qa->pts = na;
+        na += n;
+        enviar(ca.get(), sa, qa.get());
+    }
+};
+
+Codificador::Codificador(const QString &ruta, const AjustesVideo &a) : d(std::make_unique<Interno>())
+{
+    if (a.tamano.width() % 2 || a.tamano.height() % 2)
+        throw Error("El ancho y el alto del video deben ser pares");
+    d->ruta = ruta;
+    d->temporal = ruta + QStringLiteral(".parcial");
+    revisar(avformat_alloc_output_context2(&d->f, nullptr, "mp4", d->temporal.toUtf8().constData()),
+            "No se pudo crear el video");
+
+    if (!(a.preferirEquipo && d->abrirVideo("h264_mediacodec", a)) && !d->abrirVideo("libx264", a))
+        throw Error("No hay un codificador H.264 que acepte este tamaño");
+    d->sv = avformat_new_stream(d->f, nullptr);
+    d->sv->time_base = d->cv->time_base;
+    d->sv->avg_frame_rate = d->cv->framerate;
+    revisar(avcodec_parameters_from_context(d->sv->codecpar, d->cv.get()), "No se pudo crear el video");
+
+    const AVCodec *aac = avcodec_find_encoder_by_name("aac");
+    d->ca.reset(avcodec_alloc_context3(aac));
+    d->ca->sample_fmt = AV_SAMPLE_FMT_FLTP;
+    d->ca->sample_rate = muestreo;
+    d->ca->ch_layout = AV_CHANNEL_LAYOUT_STEREO;
+    d->ca->bit_rate = 256000;
+    d->ca->time_base = {1, muestreo};
+    if (d->f->oformat->flags & AVFMT_GLOBALHEADER)
+        d->ca->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    revisar(avcodec_open2(d->ca.get(), aac, nullptr), "No se pudo crear el audio");
+    d->sa = avformat_new_stream(d->f, nullptr);
+    d->sa->time_base = d->ca->time_base;
+    revisar(avcodec_parameters_from_context(d->sa->codecpar, d->ca.get()), "No se pudo crear el audio");
+
+    d->qv->format = d->cv->pix_fmt;
+    d->qv->width = d->cv->width;
+    d->qv->height = d->cv->height;
+    d->qv->color_range = AVCOL_RANGE_MPEG;
+    d->qv->colorspace = AVCOL_SPC_BT709;
+    revisar(av_frame_get_buffer(d->qv.get(), 0), "Sin memoria");
+    d->qa->format = AV_SAMPLE_FMT_FLTP;
+    d->qa->ch_layout = AV_CHANNEL_LAYOUT_STEREO;
+    d->qa->sample_rate = muestreo;
+    d->qa->nb_samples = d->ca->frame_size;
+    revisar(av_frame_get_buffer(d->qa.get(), 0), "Sin memoria");
+
+    d->escala.reset(sws_getContext(d->cv->width, d->cv->height, AV_PIX_FMT_RGBA, d->cv->width, d->cv->height,
+                                   d->cv->pix_fmt, SWS_BILINEAR | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INP, nullptr,
+                                   nullptr, nullptr));
+    if (!d->escala)
+        throw Error("No se pudo preparar el color del video");
+    sws_setColorspaceDetails(d->escala.get(), sws_getCoefficients(SWS_CS_DEFAULT), 1, sws_getCoefficients(SWS_CS_ITU709),
+                             0, 0, 1 << 16, 1 << 16);
+
+    revisar(avio_open(&d->f->pb, d->temporal.toUtf8().constData(), AVIO_FLAG_WRITE), "No se pudo crear el archivo");
+    AVDictionary *op = nullptr;
+    av_dict_set(&op, "movflags", "+faststart", 0);
+    const int r = avformat_write_header(d->f, &op);
+    av_dict_free(&op);
+    revisar(r, "No se pudo crear el video");
+}
+
+Codificador::~Codificador() = default;
+
+QString Codificador::nombreCodificador() const { return QString::fromLatin1(d->cv->codec->name); }
+
+void Codificador::video(const uchar *rgba, int paso, bool invertido)
+{
+    revisar(av_frame_make_writable(d->qv.get()), "Sin memoria");
+    const uint8_t *planos[4] = {invertido ? rgba + qsizetype(paso) * (d->cv->height - 1) : rgba};
+    const int pasos[4] = {invertido ? -paso : paso};
+    revisar(sws_scale(d->escala.get(), planos, pasos, 0, d->cv->height, d->qv->data, d->qv->linesize),
+            "No se pudo convertir el color");
+    d->qv->pts = d->nv++;
+    d->enviar(d->cv.get(), d->sv, d->qv.get());
+}
+
+void Codificador::audio(const float *estereo, int n)
+{
+    d->resto.insert(d->resto.end(), estereo, estereo + size_t(n) * 2);
+    const size_t trozo = size_t(d->ca->frame_size) * 2;
+    size_t i = 0;
+    for (; i + trozo <= d->resto.size(); i += trozo)
+        d->cuadroAudio(d->resto.data() + i, d->ca->frame_size);
+    d->resto.erase(d->resto.begin(), d->resto.begin() + qsizetype(i));
+}
+
+void Codificador::terminar()
+{
+    if (!d->resto.empty())
+        d->cuadroAudio(d->resto.data(), int(d->resto.size() / 2));
+    d->enviar(d->cv.get(), d->sv, nullptr);
+    d->enviar(d->ca.get(), d->sa, nullptr);
+    revisar(av_write_trailer(d->f), "No se pudo terminar el video");
+    revisar(avio_closep(&d->f->pb), "No se pudo terminar el video");
+    if (QFile::exists(d->ruta))
+        QFile::remove(d->ruta);
+    if (!QFile::rename(d->temporal, d->ruta))
+        throw Error("No se pudo poner el nombre final al video");
+    d->terminado = true;
+}
+
+} // namespace mf

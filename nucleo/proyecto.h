@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QColor>
+#include <QJsonObject>
+#include <QList>
+#include <QRectF>
+#include <QSize>
+#include <QString>
+#include <QTransform>
+
+#include <optional>
+
+namespace mf {
+
+// Todos los tiempos del proyecto son enteros sobre esta base (partes por segundo).
+constexpr qint64 baseTiempo = 90000;
+constexpr int versionFormato = 1;
+
+inline double aSegundos(qint64 t) { return double(t) / baseTiempo; }
+inline qint64 desdeSegundos(double s) { return qRound64(s * baseTiempo); }
+
+struct Clave {
+    qint64 t = 0; // relativo al inicio de la diapositiva
+    double v = 0;
+    bool suave = true; // cómo se llega a la clave siguiente
+    bool operator==(const Clave &) const = default;
+};
+
+// Valor que puede cambiar con el tiempo. Siempre tiene al menos una clave.
+class Animable {
+public:
+    Animable(double v = 0) : m_claves{{0, v}} {}
+    explicit Animable(QList<Clave> claves);
+
+    double en(qint64 t) const;
+    double maximo() const;
+    bool animado() const { return m_claves.size() > 1; }
+    const QList<Clave> &claves() const { return m_claves; }
+
+    double inicial() const { return m_claves.first().v; }
+    double final() const { return m_claves.last().v; }
+    void fijar(double v) { m_claves = {{0, v}}; }
+    void fijarInicial(double v) { m_claves.first().v = v; }
+    void fijarFinal(double v) { m_claves.last().v = v; }
+    void animar(double de, double a, qint64 duracion) { m_claves = {{0, de}, {duracion, a}}; }
+    void reescalar(qint64 antes, qint64 despues);
+
+    QJsonArray aJson() const;
+    static Animable deJson(const QJsonValue &j, double omision);
+    bool operator==(const Animable &) const = default;
+
+private:
+    QList<Clave> m_claves;
+};
+
+enum class TipoMedio { Imagen, Video, Audio };
+
+struct Medio {
+    QString id;
+    TipoMedio tipo = TipoMedio::Imagen;
+    QString ruta; // absoluta en memoria; relativa en el archivo cuando es posible
+    QString huella;
+    qint64 bytes = 0;
+    QSize tamano;
+    qint64 duracion = 0;
+    bool tieneAudio = false;
+    QJsonObject extra;
+    bool operator==(const Medio &) const = default;
+};
+
+enum class TipoCapa { Imagen, Video, Texto };
+enum class Encaje { Cubrir, Contener };
+
+struct EstiloTexto {
+    QString contenido;
+    QString fuente = QStringLiteral("Bricolage Grotesque");
+    double tamano = 0.1; // fracción de la altura del lienzo
+    QColor color = Qt::white;
+    int alineacion = 1; // 0 izquierda, 1 centro, 2 derecha
+    bool negrita = true;
+    bool cursiva = false;
+    bool sombra = true;
+    bool operator==(const EstiloTexto &) const = default;
+};
+
+struct Capa {
+    QString id;
+    QString nombre;
+    TipoCapa tipo = TipoCapa::Imagen;
+    QString medio;
+    bool visible = true;
+    Encaje encaje = Encaje::Cubrir;
+    // Posición del centro respecto al centro del lienzo, en fracciones de su ancho y alto.
+    Animable x, y;
+    Animable escala = 1.0;
+    Animable giro; // grados, en el sentido de las manecillas del reloj
+    Animable opacidad = 1.0;
+    QRectF recorte{0, 0, 1, 1}; // zona visible del medio, en fracciones
+    EstiloTexto texto;
+    // Solo video
+    qint64 entrada = 0;
+    qint64 salida = 0; // 0: hasta el final
+    double volumen = 1.0;
+    bool silencio = false;
+    QJsonObject extra;
+
+    template<typename F> void cadaAnimable(F f) { f(x); f(y); f(escala); f(giro); f(opacidad); }
+    bool operator==(const Capa &) const = default;
+};
+
+struct Transicion {
+    QString tipo = QStringLiteral("fundido");
+    qint64 duracion = baseTiempo;
+    QJsonObject extra;
+    bool operator==(const Transicion &) const = default;
+};
+
+struct Diapositiva {
+    QString id;
+    QString nombre;
+    qint64 duracion = 5 * baseTiempo;
+    QColor fondo = Qt::black;
+    Transicion transicion; // cómo entra, desde la diapositiva anterior
+    QList<Capa> capas; // de atrás hacia adelante
+    QJsonObject extra;
+
+    void cambiarDuracion(qint64 nueva);
+    bool operator==(const Diapositiva &) const = default;
+};
+
+struct PistaAudio {
+    QString id;
+    QString medio;
+    qint64 inicio = 0;  // en el pase
+    qint64 entrada = 0; // en el archivo
+    double volumen = 1.0;
+    qint64 subida = baseTiempo;
+    qint64 bajada = 3 * baseTiempo;
+    bool repetir = false;
+    QJsonObject extra;
+    bool operator==(const PistaAudio &) const = default;
+};
+
+// Qué se ve en un instante: una diapositiva o dos mezcladas por una transición.
+struct Instante {
+    int a = -1;
+    qint64 ta = 0;
+    int b = -1; // -1 si no hay transición en curso
+    qint64 tb = 0;
+    double avance = 0;
+};
+
+struct Proyecto {
+    QString id;
+    QSize lienzo{1920, 1080};
+    int cuadrosNum = 30;
+    int cuadrosDen = 1;
+    QList<Medio> medios;
+    QList<Diapositiva> diapositivas;
+    QList<PistaAudio> audio;
+    int formato = versionFormato;
+    QJsonObject extra;
+
+    static Proyecto nuevo();
+
+    const Medio *medio(const QString &id) const;
+    Medio *medio(const QString &id);
+
+    // Duración real de la transición de entrada: nunca pasa de la mitad de sus vecinas,
+    // así que jamás se superponen más de dos diapositivas.
+    qint64 solape(int i) const;
+    qint64 inicio(int i) const;
+    QList<qint64> inicios() const;
+    qint64 duracion() const;
+    Instante en(qint64 t) const;
+    qint64 totalCuadros() const;
+    qint64 tiempoDeCuadro(qint64 n) const;
+
+    // Reparte la duración entre las diapositivas para que el pase dure lo pedido.
+    // Devuelve falso si no hay forma de lograrlo.
+    bool ajustarDuracion(qint64 objetivo);
+
+    QJsonObject aJson(const QString &carpeta = {}) const;
+    static std::optional<Proyecto> deJson(const QJsonObject &j, const QString &carpeta, QString *error);
+    bool operator==(const Proyecto &) const = default;
+};
+
+QString nuevoId();
+
+// Geometría compartida por la vista previa, la exportación, las miniaturas y los controles en pantalla.
+// Lleva el cuadrado unitario (0..1, origen arriba a la izquierda) a píxeles del lienzo.
+QTransform transformar(const Capa &capa, qint64 t, QSizeF natural, QSizeF lienzo);
+// Tamaño de la capa en píxeles del lienzo con escala 1.
+QSizeF tamanoBase(const Capa &capa, QSizeF natural, QSizeF lienzo);
+
+} // namespace mf

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-maneja-fotos-mx">
+    <comment>Proyecto de Maneja-Fotos-MX</comment>
+    <glob pattern="*.mfmx"/>
+  </mime-type>
+</mime-info>

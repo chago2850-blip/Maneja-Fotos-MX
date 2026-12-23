@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "proyecto.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QJsonArray>
+#include <QUuid>
+
+#include <algorithm>
+#include <cmath>
+
+namespace mf {
+
+namespace {
+
+constexpr qint64 duracionMinima = baseTiempo / 10;
+
+double finito(const QJsonValue &j, double omision)
+{
+    const double v = j.toDouble(omision);
+    return std::isfinite(v) ? v : omision;
+}
+
+qint64 tiempo(const QJsonValue &j, qint64 omision, qint64 minimo = 0)
+{
+    return std::max(minimo, j.toInteger(omision));
+}
+
+template<typename E, size_t N>
+QString nombreDe(E valor, const char *const (&nombres)[N])
+{
+    return QString::fromLatin1(nombres[size_t(valor)]);
+}
+
+template<typename E, size_t N>
+std::optional<E> valorDe(const QString &nombre, const char *const (&nombres)[N])
+{
+    for (size_t i = 0; i < N; ++i)
+        if (nombre == QLatin1String(nombres[i]))
+            return E(i);
+    return {};
+}
+
+constexpr const char *tiposMedio[] = {"imagen", "video", "audio"};
+constexpr const char *tiposCapa[] = {"imagen", "video", "texto"};
+constexpr const char *encajes[] = {"cubrir", "contener"};
+
+} // namespace
+
+QString nuevoId()
+{
+    return QUuid::createUuid().toString(QUuid::Id128).left(12);
+}
+
+// ---------------------------------------------------------------- Animable
+
+Animable::Animable(QList<Clave> claves) : m_claves(std::move(claves))
+{
+    if (m_claves.isEmpty())
+        m_claves = {{0, 0}};
+    std::stable_sort(m_claves.begin(), m_claves.end(), [](auto &a, auto &b) { return a.t < b.t; });
+}
+
+double Animable::en(qint64 t) const
+{
+    if (t <= m_claves.first().t)
+        return m_claves.first().v;
+    for (qsizetype i = 1; i < m_claves.size(); ++i) {
+        const Clave &a = m_claves[i - 1], &b = m_claves[i];
+        if (t < b.t) {
+            double p = double(t - a.t) / double(b.t - a.t);
+            if (a.suave)
+                p = p * p * (3 - 2 * p);
+            return a.v + (b.v - a.v) * p;
+        }
+    }
+    return m_claves.last().v;
+}
+
+double Animable::maximo() const
+{
+    return std::max_element(m_claves.begin(), m_claves.end(), [](auto &a, auto &b) { return a.v < b.v; })->v;
+}
+
+void Animable::reescalar(qint64 antes, qint64 despues)
+{
+    if (antes <= 0)
+        return;
+    for (Clave &c : m_claves)
+        c.t = qRound64(double(c.t) * despues / antes);
+}
+
+QJsonArray Animable::aJson() const
+{
+    QJsonArray r;
+    for (const Clave &c : m_claves) {
+        QJsonObject o{{"t", c.t}, {"v", c.v}};
+        if (!c.suave)
+            o["curva"] = "lineal";
+        r.append(o);
+    }
+    return r;
+}
+
+Animable Animable::deJson(const QJsonValue &j, double omision)
+{
+    QList<Clave> claves;
+    for (const QJsonValue &v : j.toArray())
+        claves.append({v["t"].toInteger(), finito(v["v"], omision), v["curva"].toString() != u"lineal"});
+    return claves.isEmpty() ? Animable(omision) : Animable(claves);
+}
+
+// ---------------------------------------------------------------- Diapositiva
+
+void Diapositiva::cambiarDuracion(qint64 nueva)
+{
+    nueva = std::max(duracionMinima, nueva);
+    for (Capa &c : capas)
+        c.cadaAnimable([&](Animable &a) { a.reescalar(duracion, nueva); });
+    duracion = nueva;
+}
+
+// ---------------------------------------------------------------- Proyecto
+
+Proyecto Proyecto::nuevo()
+{
+    Proyecto p;
+    p.id = nuevoId();
+    return p;
+}
+
+const Medio *Proyecto::medio(const QString &id) const
+{
+    for (const Medio &m : medios)
+        if (m.id == id)
+            return &m;
+    return nullptr;
+}
+
+Medio *Proyecto::medio(const QString &id)
+{
+    for (Medio &m : medios)
+        if (m.id == id)
+            return &m;
+    return nullptr;
+}
+
+qint64 Proyecto::solape(int i) const
+{
+    if (i <= 0 || i >= diapositivas.size() || diapositivas[i].transicion.tipo == u"corte")
+        return 0;
+    return std::min({diapositivas[i].transicion.duracion, diapositivas[i].duracion / 2,
+                     diapositivas[i - 1].duracion / 2});
+}
+
+QList<qint64> Proyecto::inicios() const
+{
+    QList<qint64> r;
+    r.reserve(diapositivas.size());
+    qint64 t = 0;
+    for (int i = 0; i < diapositivas.size(); ++i) {
+        t -= solape(i);
+        r.append(t);
+        t += diapositivas[i].duracion;
+    }
+    return r;
+}
+
+qint64 Proyecto::inicio(int i) const
+{
+    qint64 t = 0;
+    for (int k = 0; k < i; ++k)
+        t += diapositivas[k].duracion - solape(k + 1);
+    return t;
+}
+
+qint64 Proyecto::duracion() const
+{
+    qint64 t = 0;
+    for (int i = 0; i < diapositivas.size(); ++i)
+        t += diapositivas[i].duracion - solape(i);
+    return t;
+}
+
+Instante Proyecto::en(qint64 t) const
+{
+    Instante r;
+    if (diapositivas.isEmpty())
+        return r;
+    t = std::clamp<qint64>(t, 0, duracion() - 1);
+    qint64 ini = 0;
+    for (int i = 0; i < diapositivas.size(); ++i) {
+        const qint64 fin = ini + diapositivas[i].duracion;
+        const qint64 cruce = solape(i + 1);
+        if (t < fin - cruce) {
+            r.a = i;
+            r.ta = t - ini;
+            return r;
+        }
+        if (t < fin) {
+            r.a = i;
+            r.ta = t - ini;
+            r.b = i + 1;
+            r.tb = t - (fin - cruce);
+            r.avance = double(r.tb) / double(cruce);
+            return r;
+        }
+        ini = fin - cruce;
+    }
+    return r;
+}
+
+qint64 Proyecto::totalCuadros() const
+{
+    // Redondeo hacia arriba: el último cuadro puede quedar incompleto.
+    const qint64 paso = baseTiempo * cuadrosDen;
+    return (duracion() * cuadrosNum + paso - 1) / paso;
+}
+
+qint64 Proyecto::tiempoDeCuadro(qint64 n) const
+{
+    return n * baseTiempo * cuadrosDen / cuadrosNum;
+}
+
+bool Proyecto::ajustarDuracion(qint64 objetivo)
+{
+    if (diapositivas.isEmpty() || objetivo < duracionMinima * diapositivas.size())
+        return false;
+    // Las transiciones se acortan al reducir las diapositivas, así que se corrige en varias pasadas.
+    for (int intento = 0; intento < 60; ++intento) {
+        const qint64 falta = objetivo - duracion();
+        if (falta == 0)
+            return true;
+        qint64 suma = 0;
+        for (const Diapositiva &d : diapositivas)
+            suma += d.duracion;
+        qint64 restante = falta;
+        for (int i = 0; i < diapositivas.size(); ++i) {
+            Diapositiva &d = diapositivas[i];
+            const qint64 parte = i + 1 == diapositivas.size() ? restante : falta * d.duracion / suma;
+            restante -= parte;
+            d.cambiarDuracion(d.duracion + parte);
+        }
+    }
+    return std::abs(objetivo - duracion()) <= baseTiempo / 100;
+}
+
+// ---------------------------------------------------------------- JSON
+//
+// Cada estructura parte de los campos que se leyeron, para conservar los que esta versión no conoce.
+
+static QJsonObject aJson(const Medio &m, const QString &carpeta)
+{
+    QJsonObject o = m.extra;
+    o["id"] = m.id;
+    o["tipo"] = nombreDe(m.tipo, tiposMedio);
+    QString ruta = m.ruta;
+    if (!carpeta.isEmpty() && !ruta.isEmpty()) {
+        const QString relativa = QDir(carpeta).relativeFilePath(ruta);
+        if (!QDir::isAbsolutePath(relativa) && !relativa.startsWith(u"../../../"))
+            ruta = relativa;
+    }
+    o["ruta"] = ruta;
+    o["huella"] = m.huella;
+    o["bytes"] = m.bytes;
+    o["ancho"] = m.tamano.width();
+    o["alto"] = m.tamano.height();
+    o["duracion"] = m.duracion;
+    o["tieneAudio"] = m.tieneAudio;
+    return o;
+}
+
+static QJsonObject aJson(const Capa &c)
+{
+    QJsonObject o = c.extra;
+    o["id"] = c.id;
+    o["nombre"] = c.nombre;
+    o["tipo"] = nombreDe(c.tipo, tiposCapa);
+    o["visible"] = c.visible;
+    o["encaje"] = nombreDe(c.encaje, encajes);
+    QJsonObject an = o["animacion"].toObject();
+    an["x"] = c.x.aJson();
+    an["y"] = c.y.aJson();
+    an["escala"] = c.escala.aJson();
+    an["giro"] = c.giro.aJson();
+    an["opacidad"] = c.opacidad.aJson();
+    o["animacion"] = an;
+    o["recorte"] = QJsonArray{c.recorte.x(), c.recorte.y(), c.recorte.width(), c.recorte.height()};
+    if (c.tipo == TipoCapa::Texto) {
+        QJsonObject t = o["texto"].toObject();
+        t["contenido"] = c.texto.contenido;
+        t["fuente"] = c.texto.fuente;
+        t["tamano"] = c.texto.tamano;
+        t["color"] = c.texto.color.name(QColor::HexArgb);
+        t["alineacion"] = c.texto.alineacion;
+        t["negrita"] = c.texto.negrita;
+        t["cursiva"] = c.texto.cursiva;
+        t["sombra"] = c.texto.sombra;
+        o["texto"] = t;
+    } else {
+        o["medio"] = c.medio;
+    }
+    if (c.tipo == TipoCapa::Video) {
+        o["entrada"] = c.entrada;
+        o["salida"] = c.salida;
+        o["volumen"] = c.volumen;
+        o["silencio"] = c.silencio;
+    }
+    return o;
+}
+
+QJsonObject Proyecto::aJson(const QString &carpeta) const
+{
+    QJsonObject o = extra;
+    o["formato"] = formato;
+    o["id"] = id;
+    o["baseTiempo"] = baseTiempo;
+    QJsonObject l = o["lienzo"].toObject();
+    l["ancho"] = lienzo.width();
+    l["alto"] = lienzo.height();
+    l["cuadros"] = QJsonArray{cuadrosNum, cuadrosDen};
+    o["lienzo"] = l;
+
+    QJsonArray jm;
+    for (const Medio &m : medios)
+        jm.append(mf::aJson(m, carpeta));
+    o["medios"] = jm;
+
+    QJsonArray jd;
+    for (const Diapositiva &d : diapositivas) {
+        QJsonObject x = d.extra;
+        x["id"] = d.id;
+        x["nombre"] = d.nombre;
+        x["duracion"] = d.duracion;
+        x["fondo"] = d.fondo.name();
+        QJsonObject t = d.transicion.extra;
+        t["tipo"] = d.transicion.tipo;
+        t["duracion"] = d.transicion.duracion;
+        x["transicion"] = t;
+        QJsonArray jc;
+        for (const Capa &c : d.capas)
+            jc.append(mf::aJson(c));
+        x["capas"] = jc;
+        jd.append(x);
+    }
+    o["diapositivas"] = jd;
+
+    QJsonArray ja;
+    for (const PistaAudio &a : audio) {
+        QJsonObject x = a.extra;
+        x["id"] = a.id;
+        x["medio"] = a.medio;
+        x["inicio"] = a.inicio;
+        x["entrada"] = a.entrada;
+        x["volumen"] = a.volumen;
+        x["subida"] = a.subida;
+        x["bajada"] = a.bajada;
+        x["repetir"] = a.repetir;
+        ja.append(x);
+    }
+    o["audio"] = ja;
+    return o;
+}
+
+std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &carpeta, QString *error)
+{
+    auto falla = [&](const QString &m) -> std::optional<Proyecto> {
+        if (error)
+            *error = m;
+        return {};
+    };
+    if (!j["formato"].isDouble() || !j["diapositivas"].isArray())
+        return falla(QCoreApplication::translate("Proyecto", "El archivo no es un proyecto de Maneja-Fotos-MX."));
+    if (j["baseTiempo"].toInteger() != baseTiempo)
+        return falla(QCoreApplication::translate("Proyecto", "El proyecto usa una base de tiempo desconocida."));
+
+    Proyecto p;
+    p.extra = j;
+    p.formato = j["formato"].toInt();
+    p.id = j["id"].toString(nuevoId());
+    const QJsonObject l = j["lienzo"].toObject();
+    p.lienzo = {l["ancho"].toInt(1920), l["alto"].toInt(1080)};
+    p.cuadrosNum = l["cuadros"][0].toInt(30);
+    p.cuadrosDen = l["cuadros"][1].toInt(1);
+    if (p.lienzo.width() < 2 || p.lienzo.height() < 2 || p.cuadrosNum < 1 || p.cuadrosDen < 1)
+        return falla(QCoreApplication::translate("Proyecto", "El tamaño del lienzo no es válido."));
+
+    for (const QJsonValue &v : j["medios"].toArray()) {
+        Medio m;
+        m.extra = v.toObject();
+        m.id = v["id"].toString();
+        m.tipo = valorDe<TipoMedio>(v["tipo"].toString(), tiposMedio).value_or(TipoMedio::Imagen);
+        m.ruta = v["ruta"].toString();
+        if (!m.ruta.isEmpty() && QDir::isRelativePath(m.ruta) && !carpeta.isEmpty())
+            m.ruta = QDir::cleanPath(QDir(carpeta).absoluteFilePath(m.ruta));
+        m.huella = v["huella"].toString();
+        m.bytes = v["bytes"].toInteger();
+        m.tamano = {v["ancho"].toInt(), v["alto"].toInt()};
+        m.duracion = tiempo(v["duracion"], 0);
+        m.tieneAudio = v["tieneAudio"].toBool();
+        p.medios.append(m);
+    }
+
+    for (const QJsonValue &v : j["diapositivas"].toArray()) {
+        Diapositiva d;
+        d.extra = v.toObject();
+        d.id = v["id"].toString(nuevoId());
+        d.nombre = v["nombre"].toString();
+        d.duracion = tiempo(v["duracion"], 5 * baseTiempo, duracionMinima);
+        d.fondo = QColor::fromString(v["fondo"].toString(QStringLiteral("#000000")));
+        if (!d.fondo.isValid())
+            d.fondo = Qt::black;
+        d.transicion.extra = v["transicion"].toObject();
+        d.transicion.tipo = v["transicion"]["tipo"].toString(QStringLiteral("fundido"));
+        d.transicion.duracion = tiempo(v["transicion"]["duracion"], baseTiempo);
+        for (const QJsonValue &w : v["capas"].toArray()) {
+            // Una capa de un tipo futuro no se puede dibujar, pero tampoco debe romper el resto.
+            const auto tipo = valorDe<TipoCapa>(w["tipo"].toString(), tiposCapa);
+            if (!tipo)
+                continue;
+            Capa c;
+            c.extra = w.toObject();
+            c.tipo = *tipo;
+            c.id = w["id"].toString(nuevoId());
+            c.nombre = w["nombre"].toString();
+            c.medio = w["medio"].toString();
+            c.visible = w["visible"].toBool(true);
+            c.encaje = valorDe<Encaje>(w["encaje"].toString(), encajes).value_or(Encaje::Cubrir);
+            const QJsonValue an = w["animacion"];
+            c.x = Animable::deJson(an["x"], 0);
+            c.y = Animable::deJson(an["y"], 0);
+            c.escala = Animable::deJson(an["escala"], 1);
+            c.giro = Animable::deJson(an["giro"], 0);
+            c.opacidad = Animable::deJson(an["opacidad"], 1);
+            const QJsonArray r = w["recorte"].toArray();
+            if (r.size() == 4) {
+                const QRectF q = QRectF(finito(r[0], 0), finito(r[1], 0), finito(r[2], 1), finito(r[3], 1))
+                                     .intersected(QRectF(0, 0, 1, 1));
+                if (q.width() > 0.001 && q.height() > 0.001)
+                    c.recorte = q;
+            }
+            const QJsonValue t = w["texto"];
+            c.texto.contenido = t["contenido"].toString();
+            c.texto.fuente = t["fuente"].toString(c.texto.fuente);
+            c.texto.tamano = std::clamp(finito(t["tamano"], 0.1), 0.005, 2.0);
+            if (const QColor color = QColor::fromString(t["color"].toString()); color.isValid())
+                c.texto.color = color;
+            c.texto.alineacion = std::clamp(t["alineacion"].toInt(1), 0, 2);
+            c.texto.negrita = t["negrita"].toBool(true);
+            c.texto.cursiva = t["cursiva"].toBool();
+            c.texto.sombra = t["sombra"].toBool(true);
+            c.entrada = tiempo(w["entrada"], 0);
+            c.salida = tiempo(w["salida"], 0);
+            c.volumen = std::clamp(finito(w["volumen"], 1), 0.0, 4.0);
+            c.silencio = w["silencio"].toBool();
+            d.capas.append(c);
+        }
+        p.diapositivas.append(d);
+    }
+
+    for (const QJsonValue &v : j["audio"].toArray()) {
+        PistaAudio a;
+        a.extra = v.toObject();
+        a.id = v["id"].toString(nuevoId());
+        a.medio = v["medio"].toString();
+        a.inicio = tiempo(v["inicio"], 0);
+        a.entrada = tiempo(v["entrada"], 0);
+        a.volumen = std::clamp(finito(v["volumen"], 1), 0.0, 4.0);
+        a.subida = tiempo(v["subida"], baseTiempo);
+        a.bajada = tiempo(v["bajada"], 3 * baseTiempo);
+        a.repetir = v["repetir"].toBool();
+        p.audio.append(a);
+    }
+    return p;
+}
+
+// ---------------------------------------------------------------- Geometría
+
+QSizeF tamanoBase(const Capa &capa, QSizeF natural, QSizeF lienzo)
+{
+    if (capa.tipo == TipoCapa::Texto)
+        return natural; // el texto ya se mide en píxeles del lienzo
+    const QSizeF visible(natural.width() * capa.recorte.width(), natural.height() * capa.recorte.height());
+    if (visible.isEmpty())
+        return lienzo;
+    return visible.scaled(lienzo, capa.encaje == Encaje::Cubrir ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
+}
+
+QTransform transformar(const Capa &capa, qint64 t, QSizeF natural, QSizeF lienzo)
+{
+    const QSizeF base = tamanoBase(capa, natural, lienzo) * capa.escala.en(t);
+    QTransform m;
+    m.translate(lienzo.width() * (0.5 + capa.x.en(t)), lienzo.height() * (0.5 + capa.y.en(t)));
+    m.rotate(capa.giro.en(t));
+    m.scale(base.width(), base.height());
+    m.translate(-0.5, -0.5);
+    return m;
+}
+
+} // namespace mf
