@@ -56,9 +56,13 @@ ColumnLayout {
         to: raiz.a
         value: raiz.valor
         Accessible.name: raiz.nombre
+        function seguir() { value = Qt.binding(() => raiz.valor) }
+        // Si el límite cambia después que el valor, la barra se queda con el valor recortado.
+        onFromChanged: seguir()
+        onToChanged: seguir()
         onMoved: {
             raiz.cambio(value)
-            value = Qt.binding(() => raiz.valor)
+            seguir()
         }
         background: Rectangle {
             x: barra.leftPadding

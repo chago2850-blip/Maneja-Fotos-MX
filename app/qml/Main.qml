@@ -194,7 +194,7 @@ ApplicationWindow {
                     implicitHeight: [pCapa, pDiapositiva, pMusica][ventana.pestana].implicitHeight
                     PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open() }
                     PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1 }
-                    PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: cancion.open() }
+                    PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: otra => { cancion.otraPista = otra; cancion.open() } }
                 }
                 Connections {
                     target: ventana
@@ -246,7 +246,7 @@ ApplicationWindow {
     readonly property var tiposProyecto: Editor.movil ? [] : [qsTr("Pases de Maneja-Fotos-MX") + " (*.mfmx)"]
     FileDialog { id: fotos; fileMode: FileDialog.OpenFiles; nameFilters: ventana.tiposFoto; onAccepted: Editor.importar(selectedFiles) }
     FileDialog { id: fotosCapa; fileMode: FileDialog.OpenFiles; nameFilters: ventana.tiposFoto; onAccepted: Editor.importarCapas(selectedFiles) }
-    FileDialog { id: cancion; nameFilters: [qsTr("Música") + " (*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.wma *.aif *.aiff)", qsTr("Todos los archivos") + " (*)"]; onAccepted: Editor.importarMusica(selectedFile) }
+    FileDialog { id: cancion; property bool otraPista; nameFilters: [qsTr("Música") + " (*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.wma *.aif *.aiff)", qsTr("Todos los archivos") + " (*)"]; onAccepted: Editor.importarMusica(selectedFile, otraPista) }
     FileDialog { id: abrir; nameFilters: ventana.tiposProyecto; onAccepted: Editor.abrir(selectedFile) }
     FileDialog {
         id: guardarComo
