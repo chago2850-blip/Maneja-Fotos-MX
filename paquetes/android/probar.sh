@@ -29,13 +29,16 @@ adb shell am start -n $actividad -e applicationArguments "--autoprueba"
 bien=1
 for _ in $(seq 100); do
     adb logcat -d > $salida/logcat.txt
+    # Otras apps del emulador también se cierran solas; solo cuenta la nuestra.
+    pid=$(sed -nE "s/.*Start proc ([0-9]+):$paquete\/.*/\1/p" $salida/logcat.txt | tail -1)
     grep -q 'AUTOPRUEBA TERMINADA' $salida/logcat.txt && { bien=0; break; }
-    grep -qE "Fatal signal|FATAL EXCEPTION" $salida/logcat.txt && break
+    [ -n "$pid" ] && grep -qE "Fatal signal.* pid $pid |Process $pid exited|Process: $paquete," $salida/logcat.txt && break
     sleep 3
 done
 grep -E 'AUTOPRUEBA' $salida/logcat.txt || true
 if [ $bien != 0 ] || ! grep -q 'TERMINADA SIN FALLAS' $salida/logcat.txt; then
-    grep -E "Fatal|FATAL|DEBUG  |AndroidRuntime|$paquete|libmaneja" $salida/logcat.txt | tail -80
+    awk -v pid="$pid" '$3 == pid && $5 != "D"' $salida/logcat.txt | grep -v AUTOPRUEBA | cut -c1-400 | tail -80
+    grep -E " F DEBUG |AndroidRuntime" $salida/logcat.txt | tail -60 || true
     exit 1
 fi
 

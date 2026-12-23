@@ -21,6 +21,7 @@ const std::vector<TipoTransicion> &transiciones();
 
 // Dibuja un instante del proyecto. Es el único camino para producir un cuadro:
 // lo usan por igual la vista previa y la exportación.
+extern int g_variante; // DIAGNOSTICO
 class Compositor {
 public:
     Compositor(QRhi *rhi, Almacen *almacen, bool esperar);

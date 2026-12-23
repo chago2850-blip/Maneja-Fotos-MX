@@ -187,6 +187,14 @@ int autoprueba(const QString &carpeta)
         for (int x = 0; x < 640; ++x)
             claros += parecido(im.pixelColor(x, 180), blanco, 20);
         comprobar(claros > 60, QStringLiteral("texto visible: %1 puntos").arg(claros));
+        for (int k = 0; k < 8; ++k) {
+            g_variante = k;
+            Almacen al;
+            Dibujante di(superficie.get(), &al, lienzo);
+            const QImage q = di.imagen(p, baseTiempo);
+            decir(QStringLiteral("variante %1: %2 %3").arg(k).arg(ver(q.pixelColor(600, 340)), ver(q.pixelColor(10, 10))));
+        }
+        g_variante = 0;
         for (int i = 1; i < 7; ++i) {
             const qint64 a = p.inicio(i), s = p.solape(i);
             if (!s)
