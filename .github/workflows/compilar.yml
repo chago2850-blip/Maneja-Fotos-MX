@@ -153,7 +153,12 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "14.4"
     steps:
       - uses: actions/checkout@v7
-      - run: brew install nasm meson ninja pkgconf
+      # Meson va aparte: en Intel, Homebrew compila Python desde cero para instalarlo.
+      - run: |
+          brew install nasm ninja pkgconf
+          python3 -m venv "$RUNNER_TEMP/meson"
+          "$RUNNER_TEMP/meson/bin/pip" install --quiet meson
+          echo "$RUNNER_TEMP/meson/bin" >> "$GITHUB_PATH"
       - uses: actions/cache/restore@v6
         id: ff
         with:
