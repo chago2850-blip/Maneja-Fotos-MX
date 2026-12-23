@@ -12,7 +12,7 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 
 - Importa fotos (JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP), videos y música, también arrastrándolos a la ventana.
 - Cada diapositiva puede llevar varias capas de foto, video y texto, con posición, escala, giro, perspectiva, recorte y opacidad.
-- Color y luz, desenfoque, viñeta, bordes, sombras, formas, máscaras, grupos y 18 modos de fusión.
+- Color y luz, desenfoque, enfoque, viñeta, fondo verde transparente, bordes, sombras, formas, máscaras, grupos y 18 modos de fusión.
 - Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
 - Seis transiciones propias: fundido, barrido suave, papel picado, biombo, oleaje y acercamiento.
 - Varias pistas de música, con forma de onda, volumen por puntos, y bajada automática cuando suena un video.

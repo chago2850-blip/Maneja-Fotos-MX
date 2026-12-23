@@ -282,6 +282,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
                                                           || c.silueta.suavizado > 0 || c.silueta.borde > 0);
     const Ajustes &a = c.ajustes;
     const double brillo = a.brillo.en(t), contraste = a.contraste.en(t), saturacion = a.saturacion.en(t),
+                 enfoque = c.tipo == TipoCapa::Color ? 0 : std::clamp(a.enfoque.en(t), 0.0, 1.0),
                  temperatura = a.temperatura.en(t), tinte = a.tinte.en(t), vineta = std::clamp(a.vineta.en(t), 0.0, 1.0);
     const double radio = c.tipo == TipoCapa::Color ? 0 : std::clamp(a.desenfoque.en(t), 0.0, 1.0) * 0.08 * alto;
     const double lado = std::min(base.width(), base.height()) / 2;
@@ -294,7 +295,15 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         poner(x.forma, int(c.silueta.forma), c.silueta.esquinas * lado, c.silueta.suavizado * lado, c.silueta.borde * alto);
 
     std::vector<Dibujo> r;
-    if (c.silueta.sombra > 0 && c.tipo != TipoCapa::Texto) {
+    const bool conClave = conMedio && c.clave.activa;
+    if (conClave) {
+        // El color se compara por su tono, sin la claridad, para que las sombras del fondo también desaparezcan.
+        const QColor k = c.clave.color.toRgb();
+        const double luz = 0.299 * k.redF() + 0.587 * k.greenF() + 0.114 * k.blueF();
+        poner(x.color1, (k.blueF() - luz) * 0.564, (k.redF() - luz) * 0.713, c.clave.alcance * 0.4, 0.01 + c.clave.suavidad * 0.3);
+        x.relleno[0] = 1;
+    }
+    if (c.silueta.sombra > 0 && c.tipo != TipoCapa::Texto && !(conClave && !conSilueta)) {
         Datos s = x;
         const double difusa = std::max(1.0, c.silueta.tamanoSombra * 0.08 * alto), baja = difusa * 0.6;
         s.datos[0] = float(opacidad * c.silueta.sombra);
@@ -309,7 +318,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         x.medida[1] = float(radio / base.height());
     }
     poner(x.tono, brillo, contraste, saturacion, temperatura);
-    poner(x.efecto, tinte, vineta, radio, 0);
+    poner(x.efecto, tinte, vineta, radio, enfoque);
     ponerColor(x.borde, c.silueta.colorBorde);
     if (c.tipo == TipoCapa::Color) {
         const double g = qDegreesToRadians(c.relleno.angulo);

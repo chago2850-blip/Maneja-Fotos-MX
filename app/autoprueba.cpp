@@ -144,6 +144,16 @@ void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
         comprobar(cerca > 90 && cerca < 235 && parecido(im.pixelColor(lejos), rojo, 6),
                   QStringLiteral("efecto desenfoque: %1 %2").arg(cerca).arg(ver(im.pixelColor(lejos))));
     }
+    comparar(QStringLiteral("quitar un color"), pintar("clave", [&](Diapositiva &d) {
+                 d.capas[0].clave = {true, rojo, 0.35, 0.15};
+             }),
+             {{centro, gris}, {lejos, gris}, {esquina, blanco}});
+    comparar(QStringLiteral("quitar otro color"), pintar("clave-otra", [&](Diapositiva &d) {
+                 d.capas[0].clave = {true, QColor(0, 200, 60), 0.35, 0.15};
+             }),
+             {{centro, rojo}, {lejos, rojo}, {esquina, blanco}});
+    comparar(QStringLiteral("enfoque"), pintar("enfoque", [](Diapositiva &d) { d.capas[0].ajustes.enfoque = 1.0; }),
+             {{centro, rojo}, {esquina, blanco}});
     comparar(QStringLiteral("multiplicar"), pintar("multiplicar", [&](Diapositiva &d) {
                  d.capas.append(capaColor(QColor(128, 255, 0)));
                  d.capas[1].fusion = Fusion::Multiplicar;

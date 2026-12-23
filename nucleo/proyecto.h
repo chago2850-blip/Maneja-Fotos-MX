@@ -108,10 +108,10 @@ struct Ajustes {
     // De -1 a 1; cero no cambia nada.
     Animable brillo, contraste, saturacion, temperatura, tinte;
     // De 0 a 1.
-    Animable desenfoque, vineta;
+    Animable desenfoque, vineta, enfoque;
     template<typename F> void cadaAnimable(F f)
     {
-        f(brillo); f(contraste); f(saturacion); f(temperatura); f(tinte); f(desenfoque); f(vineta);
+        f(brillo); f(contraste); f(saturacion); f(temperatura); f(tinte); f(desenfoque); f(vineta); f(enfoque);
     }
     template<typename F> void cadaAnimable(F f) const
     {
@@ -139,6 +139,15 @@ struct Relleno {
     bool operator==(const Relleno &) const = default;
 };
 
+// Vuelve transparente un color, como el fondo verde de un video.
+struct ClaveColor {
+    bool activa = false;
+    QColor color{0, 200, 60};
+    double alcance = 0.35;  // cuánto se parece al color lo que desaparece, de 0 a 1
+    double suavidad = 0.15; // transición entre lo visible y lo transparente, de 0 a 1
+    bool operator==(const ClaveColor &) const = default;
+};
+
 struct Capa {
     QString id;
     QString nombre;
@@ -157,6 +166,7 @@ struct Capa {
     Fusion fusion = Fusion::Normal;
     Ajustes ajustes;
     Silueta silueta;
+    ClaveColor clave; // solo imagen y video
     Relleno relleno; // solo capas de color
     QString grupo;   // capa que la mueve, la escala y la gira; vacío si va suelta
     QString mascara; // capa que decide qué parte se ve; esa capa ya no se dibuja sola

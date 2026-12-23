@@ -479,6 +479,7 @@ static QJsonObject aJson(const Capa &c)
     ponerAnimable(an, "tinte", c.ajustes.tinte);
     ponerAnimable(an, "desenfoque", c.ajustes.desenfoque);
     ponerAnimable(an, "vineta", c.ajustes.vineta);
+    ponerAnimable(an, "enfoque", c.ajustes.enfoque);
     o["animacion"] = an;
     ponerSi(o, "fusion", nombreDe(c.fusion, fusiones), c.fusion != Fusion::Normal);
     ponerSi(o, "grupo", c.grupo, !c.grupo.isEmpty());
@@ -523,6 +524,10 @@ static QJsonObject aJson(const Capa &c)
         o["volumen"] = c.volumen;
         o["silencio"] = c.silencio;
     }
+    if (c.clave.activa)
+        o["claveColor"] = QJsonObject{{"color", c.clave.color.name()}, {"alcance", c.clave.alcance}, {"suavidad", c.clave.suavidad}};
+    else
+        o.remove("claveColor");
     return o;
 }
 
@@ -715,6 +720,7 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.ajustes.tinte = Animable::deJson(an["tinte"], 0);
             c.ajustes.desenfoque = Animable::deJson(an["desenfoque"], 0);
             c.ajustes.vineta = Animable::deJson(an["vineta"], 0);
+            c.ajustes.enfoque = Animable::deJson(an["enfoque"], 0);
             c.fusion = valorDe<Fusion>(w["fusion"].toString(), fusiones).value_or(Fusion::Normal);
             c.grupo = w["grupo"].toString();
             c.mascara = w["mascara"].toString();
@@ -728,6 +734,12 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.silueta.colorBorde = colorDe(s["colorBorde"], c.silueta.colorBorde);
             c.silueta.sombra = fraccion(s["sombra"]);
             c.silueta.tamanoSombra = fraccion(s["tamanoSombra"], c.silueta.tamanoSombra);
+            if (const QJsonValue k = w["claveColor"]; k.isObject()) {
+                c.clave.activa = true;
+                c.clave.color = colorDe(k["color"], c.clave.color);
+                c.clave.alcance = fraccion(k["alcance"], c.clave.alcance);
+                c.clave.suavidad = fraccion(k["suavidad"], c.clave.suavidad);
+            }
             const QJsonValue re = w["relleno"];
             c.relleno.tipo = std::clamp(re["tipo"].toInt(), 0, 2);
             c.relleno.color1 = colorDe(re["color1"], c.relleno.color1);

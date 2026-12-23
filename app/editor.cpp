@@ -950,6 +950,11 @@ QVariantMap Editor::capa() const
             {"tinte", v(aj.tinte)},
             {"desenfoque", v(aj.desenfoque)},
             {"vineta", v(aj.vineta)},
+            {"enfoque", v(aj.enfoque)},
+            {"clave", k->clave.activa},
+            {"claveColor", k->clave.color},
+            {"claveAlcance", k->clave.alcance},
+            {"claveSuavidad", k->clave.suavidad},
             {"fusion", int(k->fusion)},
             {"grupo", k->grupo},
             {"mascara", k->mascara},
@@ -1019,6 +1024,11 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     else if (campo == u"tinte") poner(k->ajustes.tinte, std::clamp(n, -1.0, 1.0));
     else if (campo == u"desenfoque") poner(k->ajustes.desenfoque, std::clamp(n, 0.0, 1.0));
     else if (campo == u"vineta") poner(k->ajustes.vineta, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"enfoque") poner(k->ajustes.enfoque, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"clave") k->clave.activa = valor.toBool();
+    else if (campo == u"claveColor") k->clave.color = valor.value<QColor>();
+    else if (campo == u"claveAlcance") k->clave.alcance = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"claveSuavidad") k->clave.suavidad = std::clamp(n, 0.0, 1.0);
     else if (campo == u"sinAjustes") k->ajustes = {};
     else if (campo == u"fusion") k->fusion = Fusion(std::clamp(valor.toInt(), 0, cuantasFusiones - 1));
     else if (campo == u"forma") k->silueta.forma = Forma(std::clamp(valor.toInt(), 0, cuantasFormas - 1));

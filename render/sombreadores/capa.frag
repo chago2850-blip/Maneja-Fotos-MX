@@ -9,12 +9,12 @@ layout(std140, binding = 0) uniform U {
     vec4 datos;   // x: opacidad, y: 1 si la textura es opaca y está en sRGB, z: 0 textura, 1 color, 2 sombra, w: 1 si hay ajustes
     vec4 medida;  // xy: margen, zw: tamaño de la capa en píxeles del lienzo
     vec4 tono;    // brillo, contraste, saturación, temperatura
-    vec4 efecto;  // tinte, viñeta, radio del desenfoque en píxeles, desplazamiento de la sombra
+    vec4 efecto;  // tinte, viñeta, radio del desenfoque en píxeles, enfoque; en la sombra, w es su desplazamiento
     vec4 forma;   // número, esquinas, suavizado y borde, en píxeles
     vec4 borde;   // color lineal, alfa
-    vec4 color1;  // lineal, alfa
+    vec4 color1;  // lineal, alfa; en una textura con clave de color: tono (Cb, Cr), alcance y suavidad
     vec4 color2;
-    vec4 relleno; // x: tipo, yz: dirección
+    vec4 relleno; // x: tipo (en una textura, 1 si hay clave de color), yz: dirección
     vec4 textura; // xy: tamaño en puntos
 };
 layout(binding = 1) uniform sampler2D imagen;
@@ -108,6 +108,34 @@ float distancia(vec2 p)
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - e;
 }
 
+// Resta el promedio de los vecinos, a la distancia de un punto de la imagen o de la pantalla, el mayor.
+vec4 enfocar(vec2 p, vec4 c)
+{
+    vec2 e = max(1.0 / textura.xy, fwidth(p));
+    vec4 vecinos = leer(p + vec2(e.x, 0.0)) + leer(p - vec2(e.x, 0.0)) + leer(p + vec2(0.0, e.y)) + leer(p - vec2(0.0, e.y));
+    return vec4(clamp(c.rgb + (c.rgb - vecinos.rgb * 0.25) * efecto.w * 2.5, 0.0, c.a), c.a);
+}
+
+vec4 quitarColor(vec4 c)
+{
+    if (c.a <= 0.0)
+        return c;
+    vec3 x = aSrgb(clamp(c.rgb / c.a, 0.0, 1.0));
+    float luz = dot(x, vec3(0.299, 0.587, 0.114));
+    vec2 tono = vec2((x.b - luz) * 0.564, (x.r - luz) * 0.713);
+    float a = smoothstep(color1.z, color1.z + color1.w, distance(tono, color1.xy));
+    // El reflejo del fondo en las orillas: se quita la parte del tono que apunta hacia ese color.
+    float fuerza = length(color1.xy);
+    if (fuerza > 0.001) {
+        vec2 hacia = color1.xy / fuerza;
+        float sobra = max(dot(tono, hacia), 0.0) * (1.0 - smoothstep(0.0, 0.3, distance(tono, color1.xy) - color1.z));
+        tono -= hacia * sobra;
+        float r = luz + tono.y / 0.713, b = luz + tono.x / 0.564;
+        x = clamp(vec3(r, (luz - 0.299 * r - 0.114 * b) / 0.587, b), 0.0, 1.0);
+    }
+    return vec4(aLineal(x) * c.a * a, c.a * a);
+}
+
 vec4 ajustar(vec4 c)
 {
     vec3 x = c.a > 0.0 ? c.rgb / c.a : vec3(0.0);
@@ -139,6 +167,10 @@ void main()
         c = mix(color1, color2, clamp(t, 0.0, 1.0));
     } else {
         c = efecto.z > 0.0 ? desenfocar(v, efecto.z) : leer(zona.xy + v * zona.zw);
+        if (efecto.w > 0.0 && efecto.z <= 0.0)
+            c = enfocar(zona.xy + v * zona.zw, c);
+        if (relleno.x > 0.5)
+            c = quitarColor(c);
     }
     if (datos.w > 0.5)
         c = ajustar(c);

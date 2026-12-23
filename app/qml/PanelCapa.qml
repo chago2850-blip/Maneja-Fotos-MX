@@ -242,7 +242,7 @@ ColumnLayout {
     Plegable {
         visible: raiz.hay && !raiz.esGrupo
         titulo: qsTr("Color y luz")
-        usado: [raiz.capa.brillo, raiz.capa.contraste, raiz.capa.saturacion, raiz.capa.temperatura, raiz.capa.tinte, raiz.capa.desenfoque, raiz.capa.vineta].some(v => !!v)
+        usado: [raiz.capa.brillo, raiz.capa.contraste, raiz.capa.saturacion, raiz.capa.temperatura, raiz.capa.tinte, raiz.capa.desenfoque, raiz.capa.enfoque, raiz.capa.vineta].some(v => !!v)
         Repeater {
             model: [
                 { campo: "brillo", nombre: qsTr("Brillo"), de: -1 },
@@ -251,11 +251,12 @@ ColumnLayout {
                 { campo: "temperatura", nombre: qsTr("Temperatura"), de: -1 },
                 { campo: "tinte", nombre: qsTr("Tinte"), de: -1 },
                 { campo: "desenfoque", nombre: qsTr("Desenfoque"), de: 0 },
+                { campo: "enfoque", nombre: qsTr("Enfoque"), de: 0 },
                 { campo: "vineta", nombre: qsTr("Viñeta"), de: 0 }
             ]
             Deslizador {
                 required property var modelData
-                visible: !(raiz.esColor && modelData.campo === "desenfoque")
+                visible: !(raiz.esColor && (modelData.campo === "desenfoque" || modelData.campo === "enfoque"))
                 nombre: modelData.nombre
                 valor: raiz.capa[modelData.campo] ?? 0
                 de: modelData.de; a: 1; factor: 100; neutro: 0
@@ -267,6 +268,26 @@ ColumnLayout {
             spacing: 4
             Boton { text: qsTr("Blanco y negro"); Layout.fillWidth: true; onClicked: Editor.cambiarCapa("saturacion", -1) }
             Boton { text: qsTr("Restablecer"); Layout.fillWidth: true; onClicked: Editor.cambiarCapa("sinAjustes", true) }
+        }
+    }
+
+    Plegable {
+        visible: raiz.esMedio
+        titulo: qsTr("Quitar un color de fondo")
+        usado: raiz.capa.clave ?? false
+        Interruptor { text: qsTr("Hacer transparente un color"); valor: raiz.capa.clave ?? false; onCambio: v => Editor.cambiarCapa("clave", v) }
+        ColumnLayout {
+            visible: raiz.capa.clave ?? false
+            Layout.fillWidth: true
+            spacing: 4
+            RowLayout {
+                spacing: 4
+                Boton { text: qsTr("Verde"); Layout.fillWidth: true; onClicked: Editor.cambiarCapa("claveColor", "#00c83c") }
+                Boton { text: qsTr("Azul"); Layout.fillWidth: true; onClicked: Editor.cambiarCapa("claveColor", "#0050dc") }
+            }
+            Colores { valor: raiz.capa.claveColor ?? "green"; onCambio: c => Editor.cambiarCapa("claveColor", c) }
+            Deslizador { nombre: qsTr("Alcance"); valor: raiz.capa.claveAlcance ?? 0.35; factor: 100; unidad: "%"; neutro: 0.35; onCambio: v => Editor.cambiarCapa("claveAlcance", v) }
+            Deslizador { nombre: qsTr("Suavidad"); valor: raiz.capa.claveSuavidad ?? 0.15; factor: 100; unidad: "%"; neutro: 0.15; onCambio: v => Editor.cambiarCapa("claveSuavidad", v) }
         }
     }
 
