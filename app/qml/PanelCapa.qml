@@ -10,6 +10,9 @@ ColumnLayout {
     readonly property bool hay: capa.tipo !== undefined
     readonly property bool esTexto: capa.tipo === 2
     readonly property bool esVideo: capa.tipo === 1
+    readonly property bool esColor: capa.tipo === 3
+    readonly property bool esGrupo: capa.tipo === 4
+    readonly property bool esMedio: hay && capa.tipo < 2
     spacing: 8
 
     RowLayout {
@@ -27,6 +30,8 @@ ColumnLayout {
             Layout.fillWidth: true
             onClicked: Editor.agregarTexto(qsTr("Escribe aquí"))
         }
+        Boton { icono: "color"; ayuda: qsTr("Agregar color o degradado"); onClicked: Editor.agregarColor() }
+        Boton { icono: "grupo"; ayuda: qsTr("Meter la capa elegida en un grupo"); enabled: raiz.hay; onClicked: Editor.agruparCapa() }
     }
 
     // Lista de capas: la de hasta arriba es la que se ve al frente.
@@ -62,9 +67,9 @@ ColumnLayout {
             contentItem: RowLayout {
                 spacing: 2
                 Icono {
-                    Layout.leftMargin: 10
+                    Layout.leftMargin: 10 + 14 * fila.ficha.nivel
                     Layout.rightMargin: 6
-                    nombre: fila.ficha.falta ? "alerta" : fila.ficha.tipo === "imagen" ? "foto" : fila.ficha.tipo
+                    nombre: fila.ficha.falta ? "alerta" : fila.ficha.mascara ? "mascara" : fila.ficha.tipo === "imagen" ? "foto" : fila.ficha.tipo
                     color: fila.ficha.falta ? Tema.amarillo : Tema.tenue
                 }
                 Text {
@@ -165,6 +170,31 @@ ColumnLayout {
         Interruptor { text: qsTr("Sombra"); valor: raiz.capa.sombra ?? false; onCambio: v => Editor.cambiarCapa("sombra", v) }
     }
 
+    // ---------------------------------------------------------- Color o degradado
+    ColumnLayout {
+        visible: raiz.esColor
+        Layout.fillWidth: true
+        spacing: 8
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Repeater {
+                model: [qsTr("Liso"), qsTr("Lineal"), qsTr("Radial")]
+                Boton {
+                    required property string modelData
+                    required property int index
+                    text: modelData
+                    Layout.fillWidth: true
+                    checked: raiz.capa.relleno === index
+                    onClicked: Editor.cambiarCapa("relleno", index)
+                }
+            }
+        }
+        Colores { valor: raiz.capa.color1 ?? "white"; onCambio: c => Editor.cambiarCapa("color1", c) }
+        Colores { visible: (raiz.capa.relleno ?? 0) > 0; valor: raiz.capa.color2 ?? "white"; onCambio: c => Editor.cambiarCapa("color2", c) }
+        Deslizador { visible: raiz.capa.relleno === 1; nombre: qsTr("Dirección"); valor: raiz.capa.angulo ?? 90; de: 0; a: 360; unidad: "°"; neutro: 90; onCambio: v => Editor.cambiarCapa("angulo", v) }
+    }
+
     // ---------------------------------------------------------- Movimiento
     Seccion { visible: raiz.hay; text: qsTr("Movimiento") }
     Flow {
@@ -186,13 +216,7 @@ ColumnLayout {
         valor: raiz.capa.animada ?? false
         onCambio: v => Editor.cambiarCapa("animada", v)
     }
-    RowLayout {
-        visible: raiz.hay && raiz.capa.animada
-        Layout.fillWidth: true
-        spacing: 4
-        Boton { text: qsTr("Al inicio"); Layout.fillWidth: true; checked: Editor.estado === 0; onClicked: Editor.estado = 0 }
-        Boton { text: qsTr("Al final"); Layout.fillWidth: true; checked: Editor.estado === 1; onClicked: Editor.estado = 1 }
-    }
+    Claves { visible: raiz.hay && raiz.capa.animada }
 
     // ---------------------------------------------------------- Posición
     ColumnLayout {
@@ -201,7 +225,7 @@ ColumnLayout {
         spacing: 4
         Seccion { text: qsTr("Tamaño y posición") }
         RowLayout {
-            visible: !raiz.esTexto
+            visible: raiz.esMedio
             Layout.fillWidth: true
             spacing: 4
             Boton { text: qsTr("Llenar"); Layout.fillWidth: true; checked: raiz.capa.cubrir ?? false; onClicked: Editor.cambiarCapa("cubrir", true) }
@@ -214,21 +238,126 @@ ColumnLayout {
         Deslizador { nombre: qsTr("Opacidad"); valor: raiz.capa.opacidad ?? 1; factor: 100; unidad: "%"; neutro: 1; onCambio: v => Editor.cambiarCapa("opacidad", v) }
     }
 
+    // ---------------------------------------------------------- Efectos
+    Plegable {
+        visible: raiz.hay && !raiz.esGrupo
+        titulo: qsTr("Color y luz")
+        usado: [raiz.capa.brillo, raiz.capa.contraste, raiz.capa.saturacion, raiz.capa.temperatura, raiz.capa.tinte, raiz.capa.desenfoque, raiz.capa.vineta].some(v => !!v)
+        Repeater {
+            model: [
+                { campo: "brillo", nombre: qsTr("Brillo"), de: -1 },
+                { campo: "contraste", nombre: qsTr("Contraste"), de: -1 },
+                { campo: "saturacion", nombre: qsTr("Saturación"), de: -1 },
+                { campo: "temperatura", nombre: qsTr("Temperatura"), de: -1 },
+                { campo: "tinte", nombre: qsTr("Tinte"), de: -1 },
+                { campo: "desenfoque", nombre: qsTr("Desenfoque"), de: 0 },
+                { campo: "vineta", nombre: qsTr("Viñeta"), de: 0 }
+            ]
+            Deslizador {
+                required property var modelData
+                visible: !(raiz.esColor && modelData.campo === "desenfoque")
+                nombre: modelData.nombre
+                valor: raiz.capa[modelData.campo] ?? 0
+                de: modelData.de; a: 1; factor: 100; neutro: 0
+                onCambio: v => Editor.cambiarCapa(modelData.campo, v)
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Boton { text: qsTr("Blanco y negro"); Layout.fillWidth: true; onClicked: Editor.cambiarCapa("saturacion", -1) }
+            Boton { text: qsTr("Restablecer"); Layout.fillWidth: true; onClicked: Editor.cambiarCapa("sinAjustes", true) }
+        }
+    }
+
+    Plegable {
+        visible: raiz.esMedio || raiz.esColor
+        titulo: qsTr("Forma, borde y sombra")
+        usado: (raiz.capa.forma ?? 0) > 0 || (raiz.capa.esquinas ?? 0) > 0 || (raiz.capa.suavizado ?? 0) > 0 || (raiz.capa.borde ?? 0) > 0 || (raiz.capa.sombraCapa ?? 0) > 0
+        Selector {
+            model: Editor.formas
+            currentIndex: raiz.capa.forma ?? 0
+            Accessible.name: qsTr("Forma")
+            onActivated: i => Editor.cambiarCapa("forma", i)
+        }
+        Deslizador { visible: raiz.capa.forma === 0; nombre: qsTr("Esquinas redondas"); valor: raiz.capa.esquinas ?? 0; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarCapa("esquinas", v) }
+        Deslizador { nombre: qsTr("Orilla difusa"); valor: raiz.capa.suavizado ?? 0; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarCapa("suavizado", v) }
+        Deslizador { nombre: qsTr("Borde"); valor: raiz.capa.borde ?? 0; a: 0.1; factor: 100; decimales: 1; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarCapa("borde", v) }
+        Colores { visible: (raiz.capa.borde ?? 0) > 0; valor: raiz.capa.colorBorde ?? "white"; onCambio: c => Editor.cambiarCapa("colorBorde", c) }
+        Deslizador { nombre: qsTr("Sombra"); valor: raiz.capa.sombraCapa ?? 0; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarCapa("sombraCapa", v) }
+        Deslizador { visible: (raiz.capa.sombraCapa ?? 0) > 0; nombre: qsTr("Tamaño de la sombra"); valor: raiz.capa.tamanoSombra ?? 0.3; factor: 100; unidad: "%"; neutro: 0.3; onCambio: v => Editor.cambiarCapa("tamanoSombra", v) }
+    }
+
+    Plegable {
+        visible: raiz.hay
+        titulo: qsTr("Perspectiva")
+        usado: [raiz.capa.inclinaX, raiz.capa.inclinaY, raiz.capa.sesgoX, raiz.capa.sesgoY].some(v => !!v)
+        Deslizador { nombre: qsTr("Inclinar adelante y atrás"); valor: raiz.capa.inclinaX ?? 0; de: -85; a: 85; unidad: "°"; neutro: 0; onCambio: v => Editor.cambiarCapa("inclinaX", v) }
+        Deslizador { nombre: qsTr("Inclinar a los lados"); valor: raiz.capa.inclinaY ?? 0; de: -85; a: 85; unidad: "°"; neutro: 0; onCambio: v => Editor.cambiarCapa("inclinaY", v) }
+        Deslizador { nombre: qsTr("Sesgo horizontal"); valor: raiz.capa.sesgoX ?? 0; de: -60; a: 60; unidad: "°"; neutro: 0; onCambio: v => Editor.cambiarCapa("sesgoX", v) }
+        Deslizador { nombre: qsTr("Sesgo vertical"); valor: raiz.capa.sesgoY ?? 0; de: -60; a: 60; unidad: "°"; neutro: 0; onCambio: v => Editor.cambiarCapa("sesgoY", v) }
+    }
+
+    Plegable {
+        visible: raiz.hay
+        titulo: raiz.esGrupo ? qsTr("Grupo") : qsTr("Fusión, máscara y grupo")
+        usado: (raiz.capa.fusion ?? 0) > 0 || !!raiz.capa.mascara || !!raiz.capa.grupo
+        Rotulo { visible: !raiz.esGrupo; text: qsTr("Modo de fusión") }
+        Selector {
+            visible: !raiz.esGrupo
+            model: Editor.fusiones
+            currentIndex: raiz.capa.fusion ?? 0
+            Accessible.name: qsTr("Modo de fusión")
+            onActivated: i => Editor.cambiarCapa("fusion", i)
+        }
+        Rotulo { visible: !raiz.esGrupo; text: qsTr("Mostrar solo dentro de") }
+        Selector {
+            visible: !raiz.esGrupo
+            model: Editor.mascarasPosibles
+            textRole: "nombre"
+            currentIndex: Math.max(0, Editor.mascarasPosibles.findIndex(m => m.id === raiz.capa.mascara))
+            Accessible.name: qsTr("Capa que sirve de máscara")
+            onActivated: i => Editor.cambiarCapa("mascara", Editor.mascarasPosibles[i].id)
+        }
+        Interruptor { visible: !!raiz.capa.mascara; text: qsTr("Usar la claridad de la máscara"); valor: raiz.capa.mascaraLuz ?? false; onCambio: v => Editor.cambiarCapa("mascaraLuz", v) }
+        Interruptor { visible: !!raiz.capa.mascara; text: qsTr("Invertir la máscara"); valor: raiz.capa.mascaraInvertida ?? false; onCambio: v => Editor.cambiarCapa("mascaraInvertida", v) }
+        Rotulo { text: qsTr("Se mueve con el grupo") }
+        Selector {
+            model: Editor.gruposPosibles
+            textRole: "nombre"
+            currentIndex: Math.max(0, Editor.gruposPosibles.findIndex(g => g.id === raiz.capa.grupo))
+            Accessible.name: qsTr("Grupo")
+            onActivated: i => Editor.cambiarCapa("grupo", Editor.gruposPosibles[i].id)
+        }
+    }
+
     // ---------------------------------------------------------- Recorte
-    ColumnLayout {
+    Plegable {
         id: recorte
-        visible: raiz.hay && !raiz.esTexto
-        Layout.fillWidth: true
-        spacing: 4
+        visible: raiz.esMedio
+        titulo: qsTr("Recorte")
+        usado: r.width < 1 || r.height < 1
         readonly property rect r: raiz.capa.recorte ?? Qt.rect(0, 0, 1, 1)
         function fijar(i, s, d, b) { Editor.cambiarCapa("recorte", Qt.rect(i, s, Math.max(0.02, 1 - i - d), Math.max(0.02, 1 - s - b))) }
         readonly property real der: 1 - r.x - r.width
         readonly property real aba: 1 - r.y - r.height
-        Seccion { text: qsTr("Recorte") }
         Deslizador { nombre: qsTr("Izquierda"); valor: recorte.r.x; a: 0.95; factor: 100; unidad: "%"; neutro: 0; onCambio: v => recorte.fijar(Math.min(v, 0.98 - recorte.der), recorte.r.y, recorte.der, recorte.aba) }
         Deslizador { nombre: qsTr("Derecha"); valor: recorte.der; a: 0.95; factor: 100; unidad: "%"; neutro: 0; onCambio: v => recorte.fijar(recorte.r.x, recorte.r.y, Math.min(v, 0.98 - recorte.r.x), recorte.aba) }
         Deslizador { nombre: qsTr("Arriba"); valor: recorte.r.y; a: 0.95; factor: 100; unidad: "%"; neutro: 0; onCambio: v => recorte.fijar(recorte.r.x, Math.min(v, 0.98 - recorte.aba), recorte.der, recorte.aba) }
         Deslizador { nombre: qsTr("Abajo"); valor: recorte.aba; a: 0.95; factor: 100; unidad: "%"; neutro: 0; onCambio: v => recorte.fijar(recorte.r.x, recorte.r.y, recorte.der, Math.min(v, 0.98 - recorte.r.y)) }
+    }
+
+    Plegable {
+        visible: raiz.hay
+        titulo: qsTr("Copiar a otras capas")
+        Rotulo { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Copia el movimiento, el color, la forma y la perspectiva de esta capa.") }
+        Boton { Layout.fillWidth: true; text: qsTr("Copiar"); onClicked: Editor.copiarAspecto() }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Boton { Layout.fillWidth: true; text: qsTr("Pegar aquí"); enabled: Editor.hayAspecto; onClicked: Editor.pegarAspecto(false) }
+            Boton { Layout.fillWidth: true; text: qsTr("Pegar en todas"); enabled: Editor.hayAspecto; onClicked: Editor.pegarAspecto(true) }
+        }
     }
 
     // ---------------------------------------------------------- Video

@@ -20,10 +20,15 @@ constexpr int versionFormato = 1;
 inline double aSegundos(qint64 t) { return double(t) / baseTiempo; }
 inline qint64 desdeSegundos(double s) { return qRound64(s * baseTiempo); }
 
+// Cómo se pasa de una clave a la siguiente.
+enum class Curva { Suave, Lineal, Entrada, Salida, Rebote, Elastica, Escalon };
+constexpr int cuantasCurvas = 7;
+double suavizar(Curva c, double p);
+
 struct Clave {
     qint64 t = 0; // relativo al inicio de la diapositiva
     double v = 0;
-    bool suave = true; // cómo se llega a la clave siguiente
+    Curva curva = Curva::Suave;
     bool operator==(const Clave &) const = default;
 };
 
@@ -41,8 +46,11 @@ public:
     double inicial() const { return m_claves.first().v; }
     double final() const { return m_claves.last().v; }
     void fijar(double v) { m_claves = {{0, v}}; }
-    void fijarInicial(double v) { m_claves.first().v = v; }
-    void fijarFinal(double v) { m_claves.last().v = v; }
+    void ponerEn(qint64 t, double v); // cambia la clave de ese instante o crea una
+    void quitarEn(qint64 t);          // la última que queda no se quita
+    void moverClave(qint64 de, qint64 a);
+    void curvaEn(qint64 t, Curva c);
+    const Clave *claveEn(qint64 t) const;
     void animar(double de, double a, qint64 duracion) { m_claves = {{0, de}, {duracion, a}}; }
     void reescalar(qint64 antes, qint64 despues);
 
@@ -104,6 +112,10 @@ struct Ajustes {
     {
         f(brillo); f(contraste); f(saturacion); f(temperatura); f(tinte); f(desenfoque); f(vineta);
     }
+    template<typename F> void cadaAnimable(F f) const
+    {
+        const_cast<Ajustes *>(this)->cadaAnimable([&](Animable &a) { f(std::as_const(a)); });
+    }
     bool operator==(const Ajustes &) const = default;
 };
 
@@ -162,6 +174,12 @@ struct Capa {
         f(x); f(y); f(escala); f(giro); f(opacidad); f(inclinaX); f(inclinaY); f(sesgoX); f(sesgoY);
         ajustes.cadaAnimable(f);
     }
+    template<typename F> void cadaAnimable(F f) const
+    {
+        const_cast<Capa *>(this)->cadaAnimable([&](Animable &a) { f(std::as_const(a)); });
+    }
+    bool animada() const;
+    QList<qint64> instantes() const; // todos los que tienen alguna clave
     bool operator==(const Capa &) const = default;
 };
 
@@ -199,7 +217,11 @@ struct PistaAudio {
     QString medio;
     qint64 inicio = 0;  // en el pase
     qint64 entrada = 0; // en el archivo
+    qint64 salida = 0;  // en el archivo; 0: hasta el final
     double volumen = 1.0;
+    Animable curva = 1.0; // multiplica al volumen; el tiempo cuenta desde el inicio de la pista
+    double atenuar = 0;   // cuánto baja mientras suena un video, de 0 a 1
+    bool silencio = false;
     qint64 subida = baseTiempo;
     qint64 bajada = 3 * baseTiempo;
     bool repetir = false;
@@ -238,6 +260,8 @@ struct Proyecto {
     qint64 inicio(int i) const;
     QList<qint64> inicios() const;
     qint64 duracion() const;
+    // Cuánto dura una pista dentro del pase, a partir de su inicio.
+    qint64 duracion(const PistaAudio &a) const;
     Instante en(qint64 t) const;
     qint64 totalCuadros() const;
     qint64 tiempoDeCuadro(qint64 n) const;

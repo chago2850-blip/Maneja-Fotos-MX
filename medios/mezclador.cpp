@@ -27,15 +27,17 @@ Mezclador::Mezclador(const Proyecto &p)
 
     for (const PistaAudio &a : p.audio) {
         const Medio *m = p.medio(a.medio);
-        if (!m || a.volumen <= 0)
+        if (!m || a.silencio || a.volumen <= 0)
             continue;
-        const qint64 largo = aMuestras(m->duracion - a.entrada);
+        const qint64 salida = a.salida > 0 ? std::min(a.salida, m->duracion) : m->duracion;
+        const qint64 largo = aMuestras(salida - a.entrada);
         const qint64 inicio = aMuestras(a.inicio);
-        const qint64 fin = a.repetir ? m_total : std::min(m_total, inicio + largo);
+        const qint64 fin = std::min(m_total, inicio + aMuestras(p.duracion(a)));
         if (largo <= 0 || fin <= inicio)
             continue;
         m_tramos.push_back({m->ruta, inicio, fin, aMuestras(a.entrada), a.repetir ? largo : 0,
-                            std::max(minimo, aMuestras(a.subida)), std::max(minimo, aMuestras(a.bajada)), a.volumen, {}});
+                            std::max(minimo, aMuestras(a.subida)), std::max(minimo, aMuestras(a.bajada)), a.volumen,
+                            a.curva, a.atenuar, {}});
     }
 
     const QList<qint64> inicios = p.inicios();
@@ -51,9 +53,28 @@ Mezclador::Mezclador(const Proyecto &p)
                 continue;
             m_tramos.push_back({m->ruta, aMuestras(inicios[i]), aMuestras(inicios[i] + dura), aMuestras(c.entrada), 0,
                                 std::max(minimo, aMuestras(p.solape(i))), std::max(minimo, aMuestras(p.solape(i + 1))),
-                                c.volumen, {}});
+                                c.volumen, 1.0, 0, {}});
+            m_voces.emplace_back(m_tramos.back().inicio, m_tramos.back().fin);
         }
     }
+}
+
+float Mezclador::ganancia(const Tramo &t, qint64 muestra) const
+{
+    double g = t.volumen;
+    if (t.curva.animado() || t.curva.inicial() != 1)
+        g *= std::max(0.0, t.curva.en(av_rescale(muestra - t.inicio, baseTiempo, muestreo)));
+    if (t.atenuar > 0) {
+        // Baja medio segundo antes de que empiece el video y vuelve medio segundo después.
+        double cerca = 0;
+        for (const auto &[a, b] : m_voces) {
+            const double lejos = double(std::max({a - muestra, muestra - b, qint64(0)})) / (muestreo / 2);
+            cerca = std::max(cerca, 1 - lejos);
+        }
+        cerca = cerca * cerca * (3 - 2 * cerca);
+        g *= 1 - t.atenuar * cerca;
+    }
+    return float(g);
 }
 
 void Mezclador::leer(qint64 desde, int n, float *salida)
@@ -81,8 +102,16 @@ void Mezclador::leer(qint64 desde, int n, float *salida)
                 }
                 t.lector->leer(t.entrada + rel, int(k), m_buf.data());
                 float *s = salida + (a - desde) * 2;
+                // La curva cambia despacio: se calcula cada tantas muestras y se une con rectas.
+                constexpr qint64 paso = 128;
+                float g0 = 0, g1 = 0;
                 for (qint64 i = 0; i < k; ++i) {
-                    const float g = float(t.volumen) * rampa(a + i - t.inicio, t.subida) * rampa(t.fin - a - i, t.bajada);
+                    const qint64 en = (a + i) % paso;
+                    if (i == 0 || en == 0) {
+                        g0 = ganancia(t, a + i - en);
+                        g1 = ganancia(t, a + i - en + paso);
+                    }
+                    const float g = (g0 + (g1 - g0) * float(en) / paso) * rampa(a + i - t.inicio, t.subida) * rampa(t.fin - a - i, t.bajada);
                     s[i * 2] += m_buf[size_t(i) * 2] * g;
                     s[i * 2 + 1] += m_buf[size_t(i) * 2 + 1] * g;
                 }

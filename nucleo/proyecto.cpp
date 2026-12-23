@@ -45,6 +45,8 @@ std::optional<E> valorDe(const QString &nombre, const char *const (&nombres)[N])
 constexpr const char *tiposMedio[] = {"imagen", "video", "audio"};
 constexpr const char *tiposCapa[] = {"imagen", "video", "texto", "color", "grupo"};
 constexpr const char *encajes[] = {"cubrir", "contener"};
+constexpr const char *curvas[] = {"suave", "lineal", "entrada", "salida", "rebote", "elastica", "escalon"};
+static_assert(std::size(curvas) == cuantasCurvas);
 constexpr const char *fusiones[] = {"normal", "oscurecer", "multiplicar", "quemar", "aclarar", "pantalla", "sobreexponer",
                                     "sumar", "superponer", "luz-suave", "luz-fuerte", "diferencia", "exclusion", "restar",
                                     "tono", "saturacion", "color", "luminosidad"};
@@ -83,6 +85,97 @@ QString nuevoId()
 
 // ---------------------------------------------------------------- Animable
 
+double suavizar(Curva c, double p)
+{
+    switch (c) {
+    case Curva::Suave: return p * p * (3 - 2 * p);
+    case Curva::Lineal: return p;
+    case Curva::Entrada: return p * p * p;
+    case Curva::Salida: return 1 - std::pow(1 - p, 3);
+    case Curva::Rebote: {
+        // Tres rebotes, cada uno la mitad de largo que el anterior.
+        constexpr double n = 7.5625, d = 2.75;
+        if (p < 1 / d) return n * p * p;
+        if (p < 2 / d) { p -= 1.5 / d; return n * p * p + 0.75; }
+        if (p < 2.5 / d) { p -= 2.25 / d; return n * p * p + 0.9375; }
+        p -= 2.625 / d;
+        return n * p * p + 0.984375;
+    }
+    case Curva::Elastica:
+        return p <= 0 ? 0 : p >= 1 ? 1 : std::pow(2.0, -10 * p) * std::sin((p * 10 - 0.75) * 2 * M_PI / 3) + 1;
+    case Curva::Escalon: return p < 1 ? 0 : 1;
+    }
+    return p;
+}
+
+void Animable::ponerEn(qint64 t, double v)
+{
+    for (qsizetype i = 0; i < m_claves.size(); ++i) {
+        if (m_claves[i].t == t) {
+            m_claves[i].v = v;
+            return;
+        }
+        if (m_claves[i].t > t) {
+            m_claves.insert(i, {t, v, i ? m_claves[i - 1].curva : Curva::Suave});
+            return;
+        }
+    }
+    m_claves.append({t, v});
+}
+
+void Animable::quitarEn(qint64 t)
+{
+    if (m_claves.size() > 1)
+        m_claves.removeIf([t](const Clave &c) { return c.t == t; });
+}
+
+void Animable::moverClave(qint64 de, qint64 a)
+{
+    const Clave *c = claveEn(de);
+    if (!c || de == a)
+        return;
+    Clave nueva = *c;
+    nueva.t = a;
+    m_claves.removeIf([&](const Clave &x) { return x.t == de || x.t == a; });
+    m_claves.append(nueva);
+    std::sort(m_claves.begin(), m_claves.end(), [](auto &x, auto &y) { return x.t < y.t; });
+}
+
+void Animable::curvaEn(qint64 t, Curva c)
+{
+    for (Clave &x : m_claves)
+        if (x.t == t)
+            x.curva = c;
+}
+
+const Clave *Animable::claveEn(qint64 t) const
+{
+    for (const Clave &c : m_claves)
+        if (c.t == t)
+            return &c;
+    return nullptr;
+}
+
+bool Capa::animada() const
+{
+    bool r = false;
+    cadaAnimable([&](const Animable &a) { r |= a.animado(); });
+    return r;
+}
+
+QList<qint64> Capa::instantes() const
+{
+    QList<qint64> r;
+    cadaAnimable([&](const Animable &a) {
+        if (a.animado())
+            for (const Clave &c : a.claves())
+                r.append(c.t);
+    });
+    std::sort(r.begin(), r.end());
+    r.erase(std::unique(r.begin(), r.end()), r.end());
+    return r;
+}
+
 Animable::Animable(QList<Clave> claves) : m_claves(std::move(claves))
 {
     if (m_claves.isEmpty())
@@ -97,10 +190,7 @@ double Animable::en(qint64 t) const
     for (qsizetype i = 1; i < m_claves.size(); ++i) {
         const Clave &a = m_claves[i - 1], &b = m_claves[i];
         if (t < b.t) {
-            double p = double(t - a.t) / double(b.t - a.t);
-            if (a.suave)
-                p = p * p * (3 - 2 * p);
-            return a.v + (b.v - a.v) * p;
+            return a.v + (b.v - a.v) * suavizar(a.curva, double(t - a.t) / double(b.t - a.t));
         }
     }
     return m_claves.last().v;
@@ -124,8 +214,8 @@ QJsonArray Animable::aJson() const
     QJsonArray r;
     for (const Clave &c : m_claves) {
         QJsonObject o{{"t", c.t}, {"v", c.v}};
-        if (!c.suave)
-            o["curva"] = "lineal";
+        if (c.curva != Curva::Suave)
+            o["curva"] = nombreDe(c.curva, curvas);
         r.append(o);
     }
     return r;
@@ -135,7 +225,7 @@ Animable Animable::deJson(const QJsonValue &j, double omision)
 {
     QList<Clave> claves;
     for (const QJsonValue &v : j.toArray())
-        claves.append({v["t"].toInteger(), finito(v["v"], omision), v["curva"].toString() != u"lineal"});
+        claves.append({v["t"].toInteger(), finito(v["v"], omision), valorDe<Curva>(v["curva"].toString(), curvas).value_or(Curva::Suave)});
     return claves.isEmpty() ? Animable(omision) : Animable(claves);
 }
 
@@ -264,6 +354,16 @@ qint64 Proyecto::duracion() const
     for (int i = 0; i < diapositivas.size(); ++i)
         t += diapositivas[i].duracion - solape(i);
     return t;
+}
+
+qint64 Proyecto::duracion(const PistaAudio &a) const
+{
+    const Medio *m = medio(a.medio);
+    const qint64 queda = std::max<qint64>(0, duracion() - a.inicio);
+    if (!m)
+        return 0;
+    const qint64 largo = (a.salida > 0 ? std::min(a.salida, m->duracion) : m->duracion) - a.entrada;
+    return largo <= 0 ? 0 : a.repetir ? queda : std::min(queda, largo);
 }
 
 Instante Proyecto::en(qint64 t) const
@@ -470,6 +570,10 @@ QJsonObject Proyecto::aJson(const QString &carpeta) const
         x["inicio"] = a.inicio;
         x["entrada"] = a.entrada;
         x["volumen"] = a.volumen;
+        ponerSi(x, "salida", a.salida, a.salida > 0);
+        ponerAnimable(x, "curva", a.curva, 1);
+        ponerSi(x, "atenuar", a.atenuar, a.atenuar > 0);
+        ponerSi(x, "silencio", true, a.silencio);
         x["subida"] = a.subida;
         x["bajada"] = a.bajada;
         x["repetir"] = a.repetir;
@@ -612,6 +716,10 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
         a.inicio = tiempo(v["inicio"], 0);
         a.entrada = tiempo(v["entrada"], 0);
         a.volumen = std::clamp(finito(v["volumen"], 1), 0.0, 4.0);
+        a.salida = tiempo(v["salida"], 0);
+        a.curva = Animable::deJson(v["curva"], 1);
+        a.atenuar = fraccion(v["atenuar"]);
+        a.silencio = v["silencio"].toBool();
         a.subida = tiempo(v["subida"], baseTiempo);
         a.bajada = tiempo(v["bajada"], 3 * baseTiempo);
         a.repetir = v["repetir"].toBool();

@@ -51,7 +51,7 @@ Rectangle {
                     if (Editor.editando && i >= 0 && Editor.capaEn(desde.x / width, desde.y / height) !== Editor.capaActual)
                         Editor.capaActual = i
                     else
-                        Editor.estado = Editor.estado
+                        Editor.editarAqui()
                     lienzo.empezar()
                 }
                 if (lienzo.base.x !== undefined)
@@ -60,7 +60,7 @@ Rectangle {
             onClicked: m => {
                 if (movio)
                     return
-                Editor.estado = Editor.estado
+                Editor.editarAqui()
                 const i = Editor.capaEn(m.x / width, m.y / height)
                 if (i >= 0)
                     Editor.capaActual = i

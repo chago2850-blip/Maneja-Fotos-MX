@@ -37,14 +37,18 @@ class Editor : public QObject {
     Q_PROPERTY(QVariantMap diapositiva READ diapositiva NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap capa READ capa NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap musica READ musica NOTIFY fichaCambio)
+    Q_PROPERTY(QVariantList pistas READ pistas NOTIFY fichaCambio)
+    Q_PROPERTY(int pista READ pistaActual WRITE elegirPista NOTIFY fichaCambio)
     Q_PROPERTY(QSize lienzo READ lienzo NOTIFY proyectoCambio)
     Q_PROPERTY(double cuadros READ cuadros NOTIFY proyectoCambio)
     Q_PROPERTY(double duracion READ duracion NOTIFY proyectoCambio)
     Q_PROPERTY(double posicion READ posicion NOTIFY posicionCambio)
     Q_PROPERTY(bool reproduciendo READ reproduciendo NOTIFY reproduccionCambio)
-    // En edición se ve la diapositiva elegida sola, al inicio (0) o al final (1) de su movimiento.
+    // En edición se ve la diapositiva elegida sola, en el instante elegido (segundos desde su inicio).
     Q_PROPERTY(bool editando READ editando NOTIFY muestraCambio)
-    Q_PROPERTY(int estado READ estado WRITE fijarEstado NOTIFY fichaCambio)
+    Q_PROPERTY(double instante READ instante WRITE fijarInstante NOTIFY fichaCambio)
+    Q_PROPERTY(bool hayAspecto READ hayAspecto NOTIFY fichaCambio)
+    Q_PROPERTY(QVariantList curvas READ listaCurvas CONSTANT)
     Q_PROPERTY(int perdidos READ perdidos NOTIFY proyectoCambio)
     Q_PROPERTY(int importando READ importando NOTIFY importacionCambio)
     Q_PROPERTY(bool exportando READ exportando NOTIFY exportacionCambio)
@@ -79,15 +83,20 @@ public:
     int capaActual() const { return m_capa; }
     QVariantMap diapositiva() const;
     QVariantMap capa() const;
-    QVariantMap musica() const;
+    QVariantMap musica() const; // la pista elegida
+    QVariantList pistas() const;
+    int pistaActual() const;
+    void elegirPista(int i);
     QSize lienzo() const { return m_p.lienzo; }
     double cuadros() const { return double(m_p.cuadrosNum) / m_p.cuadrosDen; }
     double duracion() const { return aSegundos(m_p.duracion()); }
     double posicion() const { return aSegundos(m_posicion); }
     bool reproduciendo() const { return m_reproductor.activo(); }
     bool editando() const { return m_editando; }
-    int estado() const { return m_estado; }
-    void fijarEstado(int e);
+    double instante() const { return aSegundos(m_instante); }
+    void fijarInstante(double segundos);
+    bool hayAspecto() const { return m_aspecto.has_value(); }
+    static QVariantList listaCurvas();
     int perdidos() const { return m_perdidos; }
     int importando() const { return m_importando; }
     bool exportando() const { return bool(m_exportacion); }
@@ -120,7 +129,7 @@ public:
 
     Q_INVOKABLE void importar(const QList<QUrl> &archivos);
     Q_INVOKABLE void importarCapas(const QList<QUrl> &archivos);
-    Q_INVOKABLE void importarMusica(const QUrl &archivo);
+    Q_INVOKABLE void importarMusica(const QUrl &archivo, bool otraPista = false);
     Q_INVOKABLE void buscarPerdidos(const QUrl &carpeta);
 
     Q_INVOKABLE void elegirDiapositiva(int i);
@@ -139,10 +148,20 @@ public:
     Q_INVOKABLE void moverCapa(int de, int a);
     Q_INVOKABLE void cambiarCapa(const QString &campo, const QVariant &valor);
     Q_INVOKABLE void moverYEscalar(double x, double y, double escala, double giro);
+    Q_INVOKABLE void editarAqui(); // deja de reproducir y edita en el momento que se ve
+    Q_INVOKABLE void agregarClave();
+    Q_INVOKABLE void quitarClave();
+    Q_INVOKABLE void moverClave(double a); // la del instante elegido
+    Q_INVOKABLE void cambiarCurva(int curva);
+    Q_INVOKABLE void copiarAspecto();
+    Q_INVOKABLE void pegarAspecto(bool enTodas);
     Q_INVOKABLE void aplicarMovimiento(const QString &tipo);
     Q_INVOKABLE void movimientoATodas(const QString &tipo);
 
     Q_INVOKABLE void cambiarMusica(const QString &campo, const QVariant &valor);
+    // Punto de la curva de volumen, en segundos desde el inicio de la pista. Con i < 0 crea uno y devuelve su lugar.
+    Q_INVOKABLE int ponerPuntoVolumen(int i, double t, double v);
+    Q_INVOKABLE void quitarPuntoVolumen(int i);
     Q_INVOKABLE void quitarMusica();
     Q_INVOKABLE void ajustarAMusica();
     Q_INVOKABLE void cambiarLienzo(int ancho, int alto);
@@ -186,6 +205,7 @@ private:
     Diapositiva *d();
     Capa *c();
     const Capa *c() const;
+    void ponerValor(Animable &a, double v, bool animada);
     QSizeF natural(const Capa &capa) const;
     QString nombreDe(const Capa &capa) const;
     Capa capaDe(const Medio &m);
@@ -203,7 +223,11 @@ private:
     bool m_modificado = false;
     Modelo m_diapositivas, m_capas;
     QHash<QString, std::pair<Diapositiva, int>> m_revisiones;
-    int m_actual = -1, m_capa = -1, m_estado = 0;
+    int m_actual = -1, m_capa = -1;
+    int m_pista = 0;
+    qint64 m_instante = 0;
+    std::optional<Capa> m_aspecto; // copiado con copiarAspecto()
+    qint64 m_duracionAspecto = 0;
     bool m_editando = true;
     qint64 m_posicion = 0;
     int m_perdidos = 0, m_importando = 0;

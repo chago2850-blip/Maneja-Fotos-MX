@@ -68,7 +68,10 @@ ColumnLayout {
             radius: 2
             color: Tema.borde
             Rectangle {
-                width: barra.visualPosition * parent.width
+                // Lo que puede ser negativo se llena desde su valor normal.
+                readonly property real origen: raiz.de < 0 && !isNaN(raiz.neutro) ? (raiz.neutro - raiz.de) / (raiz.a - raiz.de) : 0
+                x: Math.min(origen, barra.visualPosition) * parent.width
+                width: Math.abs(barra.visualPosition - origen) * parent.width
                 height: 3
                 radius: 2
                 color: Tema.rosaClaro

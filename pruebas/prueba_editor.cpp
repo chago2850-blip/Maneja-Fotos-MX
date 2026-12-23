@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/editor.h"
+#include "medios/mezclador.h"
 #include "nucleo/archivo.h"
 
 #include <QAbstractItemModelTester>
@@ -23,6 +24,9 @@ private slots:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+        // Sin nombres, QSettings no guarda nada en Windows.
+        QCoreApplication::setOrganizationName(QStringLiteral("Maneja-Fotos-MX"));
+        QCoreApplication::setApplicationName(QStringLiteral("prueba"));
         for (int i = 0; i < 4; ++i) {
             QImage im(300 + i * 100, 300, QImage::Format_RGB32);
             im.fill(QColor::fromHsv(i * 80, 200, 200));
@@ -79,9 +83,9 @@ private slots:
         e.importar({m_fotos[0]});
         QVERIFY(esperarImportacion(e, 1));
         e.cambiarCapa("animada", true);
-        e.fijarEstado(1);
+        e.fijarInstante(e.diapositiva()["duracion"].toDouble());
         e.cambiarCapa("x", 0.25);
-        e.fijarEstado(0);
+        e.fijarInstante(0);
         QCOMPARE(e.capa()["x"].toDouble(), 0.0);
         auto x = [&] { return e.proyecto().diapositivas[0].capas[0].x; };
         QCOMPARE(x().inicial(), 0.0);
@@ -90,7 +94,66 @@ private slots:
         e.cambiarDiapositiva("duracion", 8.0);
         QCOMPARE(x().claves().last().t, desdeSegundos(8));
         QCOMPARE(e.contorno(0).size(), 4);
+
+        // Una clave a la mitad, que se mueve, cambia de curva y se quita.
+        e.fijarInstante(4);
+        QCOMPARE(e.capa()["x"].toDouble(), 0.125);
+        e.cambiarCapa("x", -0.2);
+        QCOMPARE(x().claves().size(), 3);
+        e.cambiarCurva(int(Curva::Escalon));
+        e.moverClave(5);
+        QCOMPARE(e.instante(), 5.0);
+        QCOMPARE(x().en(desdeSegundos(7)), -0.2);
+        QCOMPARE(x().en(desdeSegundos(8)), 0.25);
+        e.quitarClave();
+        QCOMPARE(x().claves().size(), 2);
+        // Un ajuste que no se animaba empieza a hacerlo al cambiarlo en otro momento.
+        e.fijarInstante(8);
+        e.cambiarCapa("desenfoque", 1.0);
+        QCOMPARE(e.proyecto().diapositivas[0].capas[0].ajustes.desenfoque.en(0), 0.0);
+        e.fijarInstante(0);
         QCOMPARE(e.capaEn(0.5, 0.5), 0);
+    }
+
+    void gruposYMascaras()
+    {
+        Editor e(nullptr);
+        e.importar({m_fotos[0]});
+        QVERIFY(esperarImportacion(e, 1));
+        e.agruparCapa();
+        QCOMPARE(e.capa()["tipo"].toInt(), int(TipoCapa::Grupo));
+        const QString grupo = e.proyecto().diapositivas[0].capas[1].id;
+        e.cambiarCapa("grupo", grupo); // un grupo no cabe en sí mismo
+        QCOMPARE(e.capa()["grupo"].toString(), QString());
+        e.agregarColor();
+        const QString color = e.proyecto().diapositivas[0].capas[2].id;
+        e.elegirCapa(0);
+        QCOMPARE(e.capa()["grupo"].toString(), grupo);
+        e.cambiarCapa("mascara", color);
+        e.duplicarDiapositiva();
+        const Diapositiva &copia = e.proyecto().diapositivas[1];
+        QCOMPARE(copia.capas[0].grupo, copia.capas[1].id);
+        QCOMPARE(copia.capas[0].mascara, copia.capas[2].id);
+        QVERIFY(copia.capas[0].grupo != grupo);
+        e.elegirCapa(1);
+        e.quitarCapa();
+        QVERIFY(e.proyecto().diapositivas[1].capas[0].grupo.isEmpty());
+    }
+
+    void copiarAspecto()
+    {
+        Editor e(nullptr);
+        e.importar({m_fotos[0], m_fotos[1]});
+        QVERIFY(esperarImportacion(e, 2));
+        e.elegirDiapositiva(0);
+        e.cambiarCapa("brillo", 0.5);
+        e.cambiarCapa("esquinas", 0.3);
+        e.copiarAspecto();
+        e.pegarAspecto(true);
+        const Capa &otra = e.proyecto().diapositivas[1].capas[0];
+        QCOMPARE(otra.ajustes.brillo.inicial(), 0.5);
+        QCOMPARE(otra.silueta.esquinas, 0.3);
+        QVERIFY(otra.medio != e.proyecto().diapositivas[0].capas[0].medio);
     }
 
     void guardarYRecuperar()
@@ -142,6 +205,56 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return !e.exportando(); }, 60000));
         QCOMPARE(lista.size(), 1);
         QVERIFY(QDir(m_dir.path()).entryList({"cancelado*"}).isEmpty());
+    }
+
+    void pistasDeAudio()
+    {
+        QFile f(m_dir.filePath("tono.wav"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        // Un WAV de 2 s a volumen constante.
+        const int n = 48000 * 2;
+        QByteArray pcm(n * 2, 0);
+        for (int i = 0; i < n; ++i)
+            reinterpret_cast<qint16 *>(pcm.data())[i] = i % 100 < 50 ? 8000 : -8000;
+        auto le = [](quint32 v, int b) { return QByteArray(reinterpret_cast<const char *>(&v), b); };
+        f.write("RIFF" + le(quint32(pcm.size()) + 36, 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(1, 2) + le(48000, 4)
+                + le(96000, 4) + le(2, 2) + le(16, 2) + "data" + le(quint32(pcm.size()), 4) + pcm);
+        f.close();
+        Editor e(nullptr);
+        e.importar({m_fotos[0]});
+        QVERIFY(esperarImportacion(e, 1));
+        const QUrl wav = QUrl::fromLocalFile(f.fileName());
+        e.importarMusica(wav);
+        QTRY_COMPARE(e.pistas().size(), 1);
+        e.irA(3);
+        e.importarMusica(wav, true);
+        QTRY_COMPARE(e.pistas().size(), 2);
+        QCOMPARE(e.pistaActual(), 1);
+        QCOMPARE(e.musica()["inicio"].toDouble(), 3.0);
+        QCOMPARE(e.musica()["enPase"].toDouble(), 2.0);
+
+        auto volumen = [&](double t) {
+            Mezclador m(e.proyecto());
+            float b[400];
+            m.leer(qint64(t * muestreo), 200, b);
+            float pico = 0;
+            for (float v : b)
+                pico = std::max(pico, std::abs(v));
+            return pico;
+        };
+        const float normal = volumen(4);
+        QVERIFY(normal > 0.1f);
+        QVERIFY(volumen(2.5) < 0.001f); // entre las dos pistas no suena nada
+        e.ponerPuntoVolumen(-1, 1, 0.5);
+        QCOMPARE(e.musica()["puntos"].toList().size(), 3);
+        QVERIFY(std::abs(volumen(4) - normal / 2) < 0.02f);
+        QVERIFY(std::abs(volumen(3.5) - normal * 0.75f) < 0.02f);
+        e.quitarPuntoVolumen(1);
+        QVERIFY(std::abs(volumen(4) - normal) < 0.02f);
+        e.cambiarMusica("silencio", true);
+        QVERIFY(volumen(4) < 0.001f);
+        e.quitarMusica();
+        QCOMPARE(e.pistas().size(), 1);
     }
 
     void archivoInservible()

@@ -243,7 +243,7 @@ void Editor::cargar(const Proyecto &p, const QString &ruta)
     m_revisiones.clear();
     m_modificado = false;
     m_actual = m_capa = -1;
-    m_estado = 0;
+    m_instante = 0;
     m_posicion = 0;
     m_editando = true;
     m_autoguardado.stop();
@@ -471,21 +471,30 @@ void Editor::importarCapas(const QList<QUrl> &archivos)
     });
 }
 
-void Editor::importarMusica(const QUrl &archivo)
+void Editor::importarMusica(const QUrl &archivo, bool otraPista)
 {
-    leerArchivos({archivo}, [this](const QList<Medio> &medios) {
+    leerArchivos({archivo}, [this, otraPista](const QList<Medio> &medios) {
         const Medio &m = medios.first();
         if (!m.tieneAudio) {
             emit aviso(tr("Ese archivo no tiene sonido."), true);
             return;
         }
         tocar();
-        PistaAudio a = m_p.audio.value(0);
-        if (a.id.isEmpty())
+        const QString medio = capaDe(m).medio;
+        if (otraPista || m_p.audio.isEmpty()) {
+            PistaAudio a;
             a.id = nuevoId();
-        a.medio = capaDe(m).medio;
-        a.entrada = 0;
-        m_p.audio = {a};
+            // Una pista nueva empieza donde está el cursor, salvo la primera, que es la música de todo el pase.
+            if (!m_p.audio.isEmpty()) {
+                a.inicio = m_posicion;
+                a.subida = a.bajada = baseTiempo / 5;
+            }
+            m_p.audio.append(a);
+            m_pista = int(m_p.audio.size()) - 1;
+        }
+        PistaAudio &a = m_p.audio[pistaActual()];
+        a.medio = medio;
+        a.entrada = a.salida = 0;
         cambiado();
     });
 }
@@ -512,7 +521,7 @@ std::pair<Proyecto, qint64> Editor::muestra() const
         return {m_p, m_posicion};
     Proyecto p = m_p;
     p.diapositivas = {m_p.diapositivas[m_actual]};
-    return {p, m_estado ? p.diapositivas[0].duracion - 1 : 0};
+    return {p, std::clamp<qint64>(m_instante, 0, p.diapositivas[0].duracion - 1)};
 }
 
 void Editor::elegirDiapositiva(int i)
@@ -524,7 +533,7 @@ void Editor::elegirDiapositiva(int i)
     if (i != m_actual) {
         m_actual = i;
         m_capa = int(m_p.diapositivas[i].capas.size()) - 1;
-        m_estado = 0;
+        m_instante = 0;
     }
     m_posicion = m_p.inicio(i) + m_p.solape(i);
     refrescar();
@@ -540,13 +549,139 @@ void Editor::elegirCapa(int i)
     refrescar();
 }
 
-void Editor::fijarEstado(int e)
+void Editor::fijarInstante(double segundos)
 {
+    const Diapositiva *x = d();
+    if (!x)
+        return;
     pausar();
-    m_estado = e ? 1 : 0;
+    m_instante = std::clamp<qint64>(desdeSegundos(segundos), 0, x->duracion);
+    // Cerca de una clave se queda en ella, para no crear otra pegada por accidente.
+    if (const Capa *k = std::as_const(*this).c())
+        for (const qint64 t : k->instantes())
+            if (std::abs(t - m_instante) <= baseTiempo / 40)
+                m_instante = t;
     m_editando = true;
+    m_posicion = m_p.inicio(m_actual) + std::min(m_instante, x->duracion - 1);
     emit fichaCambio();
+    emit posicionCambio();
     emit muestraCambio();
+}
+
+void Editor::editarAqui()
+{
+    if (!m_editando && m_actual >= 0)
+        fijarInstante(aSegundos(m_posicion - m_p.inicio(m_actual)));
+}
+
+void Editor::ponerValor(Animable &a, double v, bool animada)
+{
+    if (!std::isfinite(v))
+        return;
+    if (!animada) {
+        a.fijar(v);
+        return;
+    }
+    if (!a.animado()) {
+        if (a.inicial() == v)
+            return;
+        a.animar(a.inicial(), a.inicial(), d()->duracion);
+    }
+    a.ponerEn(m_instante, v);
+}
+
+void Editor::agregarClave()
+{
+    if (!c() || !c()->animada())
+        return;
+    tocar();
+    c()->cadaAnimable([this](Animable &a) {
+        if (a.animado())
+            a.ponerEn(m_instante, a.en(m_instante));
+    });
+    cambiado();
+}
+
+void Editor::quitarClave()
+{
+    if (!c() || !c()->instantes().contains(m_instante))
+        return;
+    tocar();
+    c()->cadaAnimable([this](Animable &a) { a.quitarEn(m_instante); });
+    cambiado();
+}
+
+void Editor::moverClave(double a)
+{
+    if (!c())
+        return;
+    const qint64 destino = std::clamp<qint64>(desdeSegundos(a), 0, d()->duracion);
+    const auto lista = c()->instantes();
+    if (!lista.contains(m_instante) || lista.contains(destino))
+        return;
+    tocar(c()->id + QStringLiteral("clave"));
+    c()->cadaAnimable([&](Animable &x) { x.moverClave(m_instante, destino); });
+    m_instante = destino;
+    cambiado();
+}
+
+void Editor::cambiarCurva(int curva)
+{
+    if (!c())
+        return;
+    tocar();
+    c()->cadaAnimable([&](Animable &a) { a.curvaEn(m_instante, Curva(std::clamp(curva, 0, cuantasCurvas - 1))); });
+    cambiado();
+}
+
+QVariantList Editor::listaCurvas()
+{
+    return {tr("Suave"), tr("Constante"), tr("Arranca lento"), tr("Frena al final"), tr("Rebota"), tr("Elástica"), tr("De golpe")};
+}
+
+void Editor::copiarAspecto()
+{
+    if (const Capa *k = std::as_const(*this).c()) {
+        m_aspecto = *k;
+        m_duracionAspecto = d()->duracion;
+        emit fichaCambio();
+    }
+}
+
+void Editor::pegarAspecto(bool enTodas)
+{
+    if (!m_aspecto || !d())
+        return;
+    tocar();
+    auto pegar = [this](Capa &k, qint64 dura) {
+        Capa o = *m_aspecto;
+        o.cadaAnimable([&](Animable &a) { a.reescalar(m_duracionAspecto, dura); });
+        k.x = o.x;
+        k.y = o.y;
+        k.escala = o.escala;
+        k.giro = o.giro;
+        k.opacidad = o.opacidad;
+        k.inclinaX = o.inclinaX;
+        k.inclinaY = o.inclinaY;
+        k.sesgoX = o.sesgoX;
+        k.sesgoY = o.sesgoY;
+        k.ajustes = o.ajustes;
+        k.silueta = o.silueta;
+        k.fusion = o.fusion;
+        k.encaje = o.encaje;
+    };
+    if (enTodas) {
+        // A la primera capa del mismo tipo de cada diapositiva.
+        for (Diapositiva &x : m_p.diapositivas)
+            for (Capa &k : x.capas)
+                if (k.tipo == m_aspecto->tipo) {
+                    pegar(k, x.duracion);
+                    break;
+                }
+    } else if (c()) {
+        pegar(*c(), d()->duracion);
+    }
+    cambiado();
 }
 
 void Editor::reproducir()
@@ -629,7 +764,11 @@ void Editor::cambiarDiapositiva(const QString &campo, const QVariant &valor)
     tocar(x->id + campo);
     x = d();
     if (campo == u"duracion")
+    {
+        const qint64 antes = x->duracion;
         x->cambiarDuracion(desdeSegundos(valor.toDouble()));
+        m_instante = qRound64(double(m_instante) * x->duracion / antes);
+    }
     else if (campo == u"fondo")
         x->fondo = valor.value<QColor>();
     else if (campo == u"transicion")
@@ -740,8 +879,17 @@ QVariantMap Editor::capa() const
     const Capa *k = c();
     if (!k)
         return {};
-    auto v = [this](const Animable &a) { return m_estado ? a.final() : a.inicial(); };
-    const bool animada = k->x.animado() || k->y.animado() || k->escala.animado() || k->giro.animado() || k->opacidad.animado();
+    auto v = [this](const Animable &a) { return a.en(m_instante); };
+    const bool animada = k->animada();
+    QVariantList claves;
+    for (const qint64 t : k->instantes()) {
+        int curva = int(Curva::Suave);
+        k->cadaAnimable([&](const Animable &a) {
+            if (const Clave *q = a.animado() ? a.claveEn(t) : nullptr)
+                curva = int(q->curva);
+        });
+        claves.append(QVariantMap{{"t", aSegundos(t)}, {"curva", curva}, {"actual", t == m_instante}});
+    }
     const Medio *m = m_p.medio(k->medio);
     const Ajustes &aj = k->ajustes;
     return {{"tipo", int(k->tipo)},
@@ -778,6 +926,7 @@ QVariantMap Editor::capa() const
             {"giro", v(k->giro)},
             {"opacidad", v(k->opacidad)},
             {"animada", animada},
+            {"claves", claves},
             {"cubrir", k->encaje == Encaje::Cubrir},
             {"visible", k->visible},
             {"recorte", k->recorte},
@@ -805,16 +954,8 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     tocar(k->id + campo);
     k = c();
     m_editando = true;
-    auto poner = [&](Animable &a, double v) {
-        if (!std::isfinite(v))
-            return;
-        if (!a.animado())
-            a.fijar(v);
-        else if (m_estado)
-            a.fijarFinal(v);
-        else
-            a.fijarInicial(v);
-    };
+    const bool animada = k->animada();
+    auto poner = [&](Animable &a, double v) { ponerValor(a, v, animada); };
     const double n = valor.toDouble();
     if (campo == u"x") poner(k->x, n);
     else if (campo == u"y") poner(k->y, n);
@@ -854,12 +995,12 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     }
     else if (campo == u"animada") {
         const qint64 dura = d()->duracion;
-        k->cadaAnimable([&](Animable &a) {
-            if (!valor.toBool())
-                a.fijar(m_estado ? a.final() : a.inicial());
-            else if (!a.animado())
-                a.animar(a.inicial(), a.inicial(), dura);
-        });
+        if (valor.toBool() && !k->animada()) {
+            for (Animable *a : {&k->x, &k->y, &k->escala, &k->giro, &k->opacidad})
+                a->animar(a->inicial(), a->inicial(), dura);
+        } else if (!valor.toBool()) {
+            k->cadaAnimable([&](Animable &a) { a.fijar(a.en(m_instante)); });
+        }
     }
     else if (campo == u"cubrir") k->encaje = valor.toBool() ? Encaje::Cubrir : Encaje::Contener;
     else if (campo == u"visible") k->visible = valor.toBool();
@@ -901,14 +1042,8 @@ void Editor::moverYEscalar(double x, double y, double escala, double giro)
         return;
     tocar(k->id + QStringLiteral("arrastre"));
     k = c();
-    auto poner = [&](Animable &a, double v) {
-        if (!a.animado())
-            a.fijar(v);
-        else if (m_estado)
-            a.fijarFinal(v);
-        else
-            a.fijarInicial(v);
-    };
+    const bool animada = k->animada();
+    auto poner = [&](Animable &a, double v) { ponerValor(a, v, animada); };
     poner(k->x, x);
     poner(k->y, y);
     poner(k->escala, std::max(0.01, escala));
@@ -1078,7 +1213,7 @@ void Editor::aplicarMovimiento(const QString &tipo)
         return;
     tocar();
     mover(*c(), tipo, d()->duracion);
-    m_estado = 0;
+    m_instante = 0;
     m_editando = true;
     cambiado();
 }
@@ -1103,7 +1238,7 @@ QVariantList Editor::contorno(int i) const
     const QSizeF n = natural(x.capas[i]);
     if (n.isEmpty())
         return {};
-    const QTransform t = transformar(x, x.capas[i], m_estado ? x.duracion - 1 : 0, n, m_p.lienzo);
+    const QTransform t = transformar(x, x.capas[i], std::clamp<qint64>(m_instante, 0, x.duracion - 1), n, m_p.lienzo);
     QVariantList r;
     for (const QPointF &p : {QPointF(0, 0), QPointF(1, 0), QPointF(1, 1), QPointF(0, 1)}) {
         const QPointF q = t.map(p);
@@ -1128,17 +1263,54 @@ int Editor::capaEn(double px, double py) const
 
 // ---------------------------------------------------------------- Música y lienzo
 
+int Editor::pistaActual() const
+{
+    return m_p.audio.isEmpty() ? -1 : std::clamp(m_pista, 0, int(m_p.audio.size()) - 1);
+}
+
+void Editor::elegirPista(int i)
+{
+    m_pista = i;
+    emit fichaCambio();
+}
+
+QVariantList Editor::pistas() const
+{
+    QVariantList r;
+    for (const PistaAudio &a : m_p.audio) {
+        const Medio *m = m_p.medio(a.medio);
+        r.append(QVariantMap{{"nombre", m ? QFileInfo(m->ruta).completeBaseName() : QString()},
+                             {"inicio", aSegundos(a.inicio)},
+                             {"duracion", aSegundos(m_p.duracion(a))},
+                             {"silencio", a.silencio},
+                             {"falta", m_idsPerdidos.contains(a.medio)}});
+    }
+    return r;
+}
+
 QVariantMap Editor::musica() const
 {
     if (m_p.audio.isEmpty())
         return {};
-    const PistaAudio &a = m_p.audio.first();
+    const PistaAudio &a = m_p.audio[pistaActual()];
     const Medio *m = m_p.medio(a.medio);
+    const qint64 salida = a.salida > 0 || !m ? a.salida : m->duracion;
+    QVariantList puntos;
+    if (a.curva.animado())
+        for (const Clave &k : a.curva.claves())
+            puntos.append(QPointF(aSegundos(k.t), k.v));
     return {{"nombre", m ? QFileInfo(m->ruta).completeBaseName() : QString()},
-            {"duracion", m ? aSegundos(m->duracion - a.entrada) : 0.0},
+            {"ruta", m ? m->ruta : QString()},
+            {"duracion", aSegundos(salida - a.entrada)},
+            {"enPase", aSegundos(m_p.duracion(a))},
             {"largo", m ? aSegundos(m->duracion) : 0.0},
+            {"inicio", aSegundos(a.inicio)},
             {"entrada", aSegundos(a.entrada)},
+            {"salida", aSegundos(salida)},
             {"volumen", a.volumen},
+            {"puntos", puntos},
+            {"atenuar", a.atenuar},
+            {"silencio", a.silencio},
             {"subida", aSegundos(a.subida)},
             {"bajada", aSegundos(a.bajada)},
             {"repetir", a.repetir},
@@ -1149,14 +1321,66 @@ void Editor::cambiarMusica(const QString &campo, const QVariant &valor)
 {
     if (m_p.audio.isEmpty())
         return;
-    tocar(QStringLiteral("musica") + campo);
-    PistaAudio &a = m_p.audio.first();
+    tocar(QStringLiteral("musica%1").arg(pistaActual()) + campo);
+    PistaAudio &a = m_p.audio[pistaActual()];
+    const Medio *m = m_p.medio(a.medio);
+    const qint64 largo = m ? m->duracion : 0, minimo = baseTiempo / 5;
     const qint64 t = desdeSegundos(std::max(0.0, valor.toDouble()));
     if (campo == u"volumen") a.volumen = std::clamp(valor.toDouble(), 0.0, 4.0);
     else if (campo == u"subida") a.subida = t;
     else if (campo == u"bajada") a.bajada = t;
-    else if (campo == u"entrada") a.entrada = t;
+    else if (campo == u"inicio") a.inicio = t;
+    else if (campo == u"entrada") a.entrada = std::min(t, std::max<qint64>(0, (a.salida > 0 ? a.salida : largo) - minimo));
+    else if (campo == u"salida") a.salida = t >= largo ? 0 : std::max(t, a.entrada + minimo);
     else if (campo == u"repetir") a.repetir = valor.toBool();
+    else if (campo == u"silencio") a.silencio = valor.toBool();
+    else if (campo == u"atenuar") a.atenuar = std::clamp(valor.toDouble(), 0.0, 1.0);
+    else if (campo == u"sinCurva") a.curva.fijar(1);
+    cambiado();
+}
+
+int Editor::ponerPuntoVolumen(int i, double t, double v)
+{
+    if (m_p.audio.isEmpty())
+        return -1;
+    tocar(QStringLiteral("curva%1").arg(pistaActual()));
+    PistaAudio &a = m_p.audio[pistaActual()];
+    QList<Clave> claves = a.curva.claves();
+    const qint64 dura = m_p.duracion(a);
+    if (!a.curva.animado()) // la primera vez, la línea va de extremo a extremo
+        claves = {{0, claves.first().v}, {dura, claves.first().v}};
+    qint64 en = std::clamp<qint64>(desdeSegundos(t), 0, dura);
+    v = std::clamp(v, 0.0, 2.0);
+    if (i < 0) {
+        i = 0;
+        while (i < claves.size() && claves[i].t <= en)
+            ++i;
+        claves.insert(i, {en, v});
+    } else if (i < claves.size()) {
+        // Un punto no rebasa a sus vecinos.
+        if (i > 0)
+            en = std::max(en, claves[i - 1].t + 1);
+        if (i + 1 < claves.size())
+            en = std::min(en, claves[i + 1].t - 1);
+        claves[i] = {en, v};
+    }
+    for (Clave &k : claves)
+        k.curva = Curva::Lineal;
+    a.curva = Animable(claves);
+    cambiado();
+    return i;
+}
+
+void Editor::quitarPuntoVolumen(int i)
+{
+    if (m_p.audio.isEmpty())
+        return;
+    tocar();
+    PistaAudio &a = m_p.audio[pistaActual()];
+    QList<Clave> claves = a.curva.claves();
+    if (i >= 0 && i < claves.size() && claves.size() > 1)
+        claves.removeAt(i);
+    a.curva = Animable(claves);
     cambiado();
 }
 
@@ -1165,7 +1389,7 @@ void Editor::quitarMusica()
     if (m_p.audio.isEmpty())
         return;
     tocar();
-    m_p.audio.clear();
+    m_p.audio.removeAt(pistaActual());
     cambiado();
 }
 

@@ -23,10 +23,15 @@ private:
         qint64 vuelta;        // largo de la repetición, 0 si no se repite
         qint64 subida, bajada;
         double volumen;
+        Animable curva = 1.0;
+        double atenuar = 0;
         std::unique_ptr<LectorAudio> lector;
         bool falla = false;
     };
+    float ganancia(const Tramo &t, qint64 muestra) const; // curva y atenuación, sin las rampas
+
     std::vector<Tramo> m_tramos;
+    std::vector<std::pair<qint64, qint64>> m_voces; // cuándo suena un video, para bajar la música
     std::vector<float> m_buf;
     qint64 m_total = 0;
 };

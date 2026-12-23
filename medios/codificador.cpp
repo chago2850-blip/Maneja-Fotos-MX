@@ -3,12 +3,12 @@
 #include "ff.h"
 #include "lectores.h"
 
-#include <chrono>
-#include <thread>
 #include <QFile>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <thread>
 #include <vector>
 
 namespace mf {
@@ -26,6 +26,9 @@ struct Codificador::Interno {
     std::vector<float> resto; // audio que aún no completa un cuadro AAC
     qint64 nv = 0, na = 0;
     bool terminado = false;
+    // La cabecera se escribe al llegar el primer cuadro de video codificado; el audio espera.
+    bool conCabecera = false;
+    std::vector<Paquete> enEspera;
 
     ~Interno()
     {
@@ -53,10 +56,13 @@ struct Codificador::Interno {
         cv->colorspace = AVCOL_SPC_BT709;
         cv->color_primaries = AVCOL_PRI_BT709;
         cv->color_trc = AVCOL_TRC_BT709;
-        if (f->oformat->flags & AVFMT_GLOBALHEADER)
+        const bool x264 = qstrcmp(nombre, "libx264") == 0;
+        // Para darla antes de tiempo, FFmpeg manda un cuadro de prueba al codificador del teléfono y lo vacía;
+        // después de eso los primeros segundos salen sin cuadro clave y no se pueden ver.
+        if (x264 && f->oformat->flags & AVFMT_GLOBALHEADER)
             cv->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         AVDictionary *op = nullptr;
-        if (qstrcmp(nombre, "libx264") == 0) {
+        if (x264) {
             av_dict_set_int(&op, "crf", a.calidad, 0);
             av_dict_set(&op, "preset", a.velocidad.toLatin1().constData(), 0);
         } else {
@@ -80,10 +86,65 @@ struct Codificador::Interno {
             if (r == AVERROR(EAGAIN) || r == AVERROR_EOF)
                 return r == AVERROR_EOF;
             revisar(r, "No se pudo codificar");
-            av_packet_rescale_ts(paquete.get(), c->time_base, s->time_base);
             paquete->stream_index = s->index;
-            revisar(av_interleaved_write_frame(f, paquete.get()), "No se pudo escribir el video");
+            paquete->time_base = c->time_base;
+            if (!conCabecera && s == sv) {
+                if (!s->codecpar->extradata_size)
+                    tomarParametros();
+                escribirCabecera();
+            }
+            if (conCabecera) {
+                escribir(paquete.get());
+            } else {
+                enEspera.emplace_back(av_packet_alloc());
+                av_packet_move_ref(enEspera.back().get(), paquete.get());
+            }
         }
+    }
+
+    void escribir(AVPacket *p)
+    {
+        av_packet_rescale_ts(p, p->time_base, f->streams[p->stream_index]->time_base);
+        revisar(av_interleaved_write_frame(f, p), "No se pudo escribir el video");
+    }
+
+    void escribirCabecera()
+    {
+        AVDictionary *op = nullptr;
+        av_dict_set(&op, "movflags", "+faststart", 0);
+        const int r = avformat_write_header(f, &op);
+        av_dict_free(&op);
+        revisar(r, "No se pudo crear el video");
+        conCabecera = true;
+        for (const Paquete &p : enEspera)
+            escribir(p.get());
+        enEspera.clear();
+    }
+
+    // Copia los bloques SPS y PPS que vienen al principio del primer cuadro a la descripción del video.
+    void tomarParametros()
+    {
+        const uint8_t *d = paquete->data, *fin = d + paquete->size;
+        auto marca = [fin](const uint8_t *p) {
+            while (p + 3 <= fin && !(p[0] == 0 && p[1] == 0 && p[2] == 1))
+                ++p;
+            return p + 3 <= fin ? p : fin;
+        };
+        std::vector<uint8_t> x;
+        for (const uint8_t *p = marca(d); p < fin;) {
+            const uint8_t *otra = marca(p + 3);
+            if (const int tipo = p + 3 < fin ? p[3] & 31 : 0; tipo == 7 || tipo == 8) {
+                x.push_back(0);
+                x.insert(x.end(), p, otra);
+            }
+            p = otra;
+        }
+        if (x.empty())
+            throw Error("El codificador no describió el video");
+        auto *e = static_cast<uint8_t *>(av_mallocz(x.size() + AV_INPUT_BUFFER_PADDING_SIZE));
+        std::copy(x.begin(), x.end(), e);
+        sv->codecpar->extradata = e;
+        sv->codecpar->extradata_size = int(x.size());
     }
 
     // El codificador del teléfono trabaja por su cuenta y puede pedir que se espere, al recibir y al terminar.
@@ -172,11 +233,6 @@ Codificador::Codificador(const QString &ruta, const AjustesVideo &a) : d(std::ma
                              0, 0, 1 << 16, 1 << 16);
 
     revisar(avio_open(&d->f->pb, d->temporal.toUtf8().constData(), AVIO_FLAG_WRITE), "No se pudo crear el archivo");
-    AVDictionary *op = nullptr;
-    av_dict_set(&op, "movflags", "+faststart", 0);
-    const int r = avformat_write_header(d->f, &op);
-    av_dict_free(&op);
-    revisar(r, "No se pudo crear el video");
 }
 
 Codificador::~Codificador() = default;

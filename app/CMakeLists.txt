@@ -7,6 +7,7 @@ qt_add_executable(maneja-fotos-mx WIN32 MACOSX_BUNDLE
     editor.cpp editor.h
     miniaturas.cpp miniaturas.h
     modelo.cpp modelo.h
+    onda.cpp onda.h
     reproductor.cpp reproductor.h
     vistaprevia.cpp vistaprevia.h
     miniaudio.cpp miniaudio_config.h
@@ -21,6 +22,7 @@ qt_add_qml_module(maneja-fotos-mx
     QML_FILES
         qml/Main.qml
         qml/Boton.qml
+        qml/Claves.qml
         qml/Colores.qml
         qml/Cuadro.qml
         qml/Deslizador.qml
@@ -32,6 +34,7 @@ qt_add_qml_module(maneja-fotos-mx
         qml/PanelCapa.qml
         qml/PanelDiapositiva.qml
         qml/PanelMusica.qml
+        qml/Plegable.qml
         qml/Rotulo.qml
         qml/Seccion.qml
         qml/Selector.qml
