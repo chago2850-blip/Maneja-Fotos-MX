@@ -138,7 +138,6 @@ void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTa
     }
 }
 
-int g_variante = 0;
 Compositor::Subida *Compositor::subir(QRhiResourceUpdateBatch *u, const QString &clave, const Textura &t)
 {
     Subida &s = m_subidas[clave.toStdString()];
@@ -149,8 +148,7 @@ Compositor::Subida *Compositor::subir(QRhiResourceUpdateBatch *u, const QString 
     const int tope = m_rhi->resourceLimit(QRhi::TextureSizeMax);
     if (im.width() > tope || im.height() > tope)
         im = im.scaled(tope, tope, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    const QRhiTexture::Flags usos = g_variante == 1 ? QRhiTexture::Flags() : (QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips);
-    qInfo("AUTOPRUEBA sube %dx%d f%d v%d", im.width(), im.height(), int(im.format()), g_variante);
+    constexpr auto usos = QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips;
     s.lineal = im.format() == QImage::Format_RGBA16FPx4_Premultiplied;
     auto formato = s.lineal ? QRhiTexture::RGBA16F : QRhiTexture::RGBA8;
     if (s.lineal && !m_rhi->isTextureFormatSupported(formato, usos)) {
@@ -176,9 +174,8 @@ Compositor::Subida *Compositor::subir(QRhiResourceUpdateBatch *u, const QString 
     }
     QRhiTextureSubresourceUploadDescription datos(im.constBits(), quint32(im.sizeInBytes()));
     datos.setDataStride(quint32(im.bytesPerLine()));
-    if (g_variante == 4) u->uploadTexture(s.textura.get(), im.convertToFormat(QImage::Format_RGBA8888)); else
     u->uploadTexture(s.textura.get(), QRhiTextureUploadDescription({0, 0, datos}));
-    if (g_variante != 1) u->generateMips(s.textura.get());
+    u->generateMips(s.textura.get());
     s.version = t.version;
     return &s;
 }
@@ -237,8 +234,7 @@ std::vector<Compositor::Dibujo> Compositor::capas(QRhiResourceUpdateBatch *u, co
         d.zona[2] = float(z.width());
         d.zona[3] = float(z.height());
         d.datos[0] = float(opacidad);
-        d.datos[1] = s->lineal || g_variante == 2 ? 0.f : 1.f;
-        d.datos[2] = float(g_variante);
+        d.datos[1] = s->lineal ? 0.f : 1.f;
         r.push_back({s->enlaces.get(), escribir(d)});
     }
     return r;
@@ -318,7 +314,7 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
             cb->setGraphicsPipeline(m_dibujoCapa.get());
             cb->setViewport(ventana);
             for (const Dibujo &d : dibujos[k])
-            { dibujar(d.enlaces, d.desplazamiento); if (g_variante == 3) dibujar(d.enlaces, d.desplazamiento); }
+                dibujar(d.enlaces, d.desplazamiento);
         }
         cb->endPass();
     }

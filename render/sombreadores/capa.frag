@@ -18,7 +18,4 @@ void main()
         c = vec4(mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, c.rgb)), 1.0);
     // El resto ya llega en luz lineal y con alfa premultiplicado.
     color = c * (datos.x * cubre);
-    if (datos.z > 4.5 && datos.z < 5.5) color = vec4(1.0, 0.0, 0.0, 1.0);
-    if (datos.z > 5.5 && datos.z < 6.5) color = texture(imagen, v);
-    if (datos.z > 6.5) color = vec4(cubre, datos.x, datos.y, 1.0);
 }
