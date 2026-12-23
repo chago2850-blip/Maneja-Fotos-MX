@@ -57,6 +57,7 @@ qt_add_library(motor STATIC
     medios/ff.h
     medios/lectores.cpp medios/lectores.h
     medios/estirador.cpp medios/estirador.h
+    medios/ritmo.cpp medios/ritmo.h
     medios/mezclador.cpp medios/mezclador.h
     medios/codificador.cpp medios/codificador.h
     render/almacen.cpp render/almacen.h

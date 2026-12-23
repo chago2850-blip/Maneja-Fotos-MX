@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/editor.h"
+#include "medios/ritmo.h"
 #include "medios/mezclador.h"
 #include "nucleo/archivo.h"
 #include "render/compositor.h"
@@ -292,6 +293,41 @@ private slots:
             e.deshacer();
             QCOMPARE(e.proyecto(), antes);
         }
+    }
+
+    void ritmo()
+    {
+        // Un bombo a 100 golpes por minuto sobre un acorde sostenido, y el primero a los 0.35 s.
+        const QString ruta = m_dir.filePath("ritmo.wav");
+        escribirWav(ruta, 30, [](int i) {
+            const double t = i / 48000.0, g = std::fmod(t - 0.35 + 0.6, 0.6);
+            const double bombo = t < 0.35 ? 0 : 14000 * std::exp(-g * 25) * std::sin(2 * std::numbers::pi * 60 * g);
+            return qint16(bombo + 3000 * std::sin(t * 2 * std::numbers::pi * 330) + 3000 * std::sin(t * 2 * std::numbers::pi * 415));
+        });
+        const QList<qint64> golpes = golpesDe(ruta);
+        QVERIFY2(golpes.size() >= 45 && golpes.size() <= 51, qPrintable(QString::number(golpes.size())));
+        for (qint64 g : golpes) {
+            const double lugar = (aSegundos(g) - 0.35) / 0.6;
+            QVERIFY2(std::abs(lugar - std::round(lugar)) * 0.6 < 0.03, qPrintable(QString::number(aSegundos(g))));
+        }
+        const QString callado = m_dir.filePath("callado.wav");
+        escribirWav(callado, 10, [](int) { return qint16(0); });
+        QVERIFY(golpesDe(callado).isEmpty());
+
+        Editor e(nullptr);
+        e.importar(m_fotos);
+        QVERIFY(esperarImportacion(e, 4));
+        e.importarMusica(QUrl::fromLocalFile(ruta));
+        QTRY_COMPARE(e.pistas().size(), 1);
+        const Proyecto antes = e.proyecto();
+        e.ajustarAlRitmo(4);
+        QVERIFY(e.buscandoRitmo());
+        QTRY_VERIFY(!e.buscandoRitmo());
+        const Proyecto &p = e.proyecto();
+        for (int i = 1; i < 4; ++i)
+            QVERIFY(std::abs(aSegundos(p.inicio(i) + p.solape(i) / 2) - (0.35 + 0.6 * (4 * i - 1))) < 0.05);
+        e.deshacer();
+        QCOMPARE(e.proyecto(), antes);
     }
 
     void velocidadSinCambiarElTono()

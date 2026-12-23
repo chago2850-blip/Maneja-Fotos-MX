@@ -429,6 +429,59 @@ bool Proyecto::ajustarDuracion(qint64 objetivo)
     return std::abs(objetivo - duracion()) <= baseTiempo / 100;
 }
 
+int Proyecto::alRitmo(const QList<qint64> &golpes, int cada)
+{
+    // El cambio se nota a la mitad de la transición.
+    auto cambio = [&](const QList<qint64> &ini, int i) { return ini[i] + solape(i) / 2; };
+    QList<qint64> metas;
+    const QList<qint64> antes = inicios();
+    qint64 previa = 0;
+    qsizetype golpe = -1;
+    int logrados = 0;
+    for (int i = 1; i < diapositivas.size(); ++i) {
+        const qint64 minima = previa + 2 * duracionMinima;
+        qint64 meta = std::max(minima, cambio(antes, i));
+        qsizetype g = 0;
+        if (cada > 0) {
+            g = golpe < 0 ? cada : golpe + cada;
+            // La primera foto cuenta desde el principio del pase, no desde el primer golpe.
+            if (golpe < 0 && golpes.size() > 1 && golpes[0] > (golpes[1] - golpes[0]) / 2)
+                --g;
+            while (g < golpes.size() && golpes[g] < minima)
+                ++g;
+        } else {
+            g = std::lower_bound(golpes.begin(), golpes.end(), meta) - golpes.begin();
+            if (g > 0 && golpes[g - 1] >= minima && (g == golpes.size() || meta - golpes[g - 1] < golpes[g] - meta))
+                --g;
+            // Después del último golpe ya no hay música que seguir.
+            if (g < golpes.size() && golpes[g] - meta > 2 * baseTiempo)
+                g = golpes.size();
+        }
+        if (g < golpes.size()) {
+            meta = golpes[g];
+            golpe = g;
+            ++logrados;
+        } else if (!metas.isEmpty()) {
+            // Sin más golpes, cada foto conserva lo que duraba.
+            meta = std::max(minima, metas.last() + cambio(antes, i) - cambio(antes, i - 1));
+        }
+        metas.append(meta);
+        previa = meta;
+    }
+    // Las transiciones se acortan con sus vecinas, así que se corrige en varias pasadas.
+    for (int intento = 0; intento < 30; ++intento) {
+        qint64 error = 0;
+        for (int i = 1; i < diapositivas.size(); ++i) {
+            const qint64 falta = metas[i - 1] - cambio(inicios(), i);
+            error = std::max(error, std::abs(falta));
+            diapositivas[i - 1].cambiarDuracion(diapositivas[i - 1].duracion + falta);
+        }
+        if (error < baseTiempo / 1000)
+            break;
+    }
+    return logrados;
+}
+
 // ---------------------------------------------------------------- JSON
 //
 // Cada estructura parte de los campos que se leyeron, para conservar los que esta versión no conoce.

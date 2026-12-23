@@ -327,6 +327,10 @@ struct Proyecto {
     // Reparte la duración entre las diapositivas para que el pase dure lo pedido.
     // Devuelve falso si no hay forma de lograrlo.
     bool ajustarDuracion(qint64 objetivo);
+    // Mueve cada cambio de diapositiva a un golpe de la música; los golpes van en orden y en tiempo
+    // del pase. Con `cada` 0 usa el golpe más cercano; si no, cambia de foto cada tantos golpes.
+    // Devuelve cuántos cambios cayeron en un golpe.
+    int alRitmo(const QList<qint64> &golpes, int cada);
 
     QJsonObject aJson(const QString &carpeta = {}) const;
     static std::optional<Proyecto> deJson(const QJsonObject &j, const QString &carpeta, QString *error);

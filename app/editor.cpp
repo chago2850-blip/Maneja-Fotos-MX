@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "editor.h"
 #include "medios/lectores.h"
+#include "medios/ritmo.h"
 #include "nucleo/archivo.h"
 #include "render/compositor.h"
 
@@ -44,6 +45,7 @@ Editor::Editor(QObject *padre) : QObject(padre), m_miniaturas(new Miniaturas)
 Editor::~Editor()
 {
     m_reproductor.detener();
+    QThreadPool::globalInstance()->waitForDone(); // las tareas avisan a este objeto al terminar
     laInstancia = nullptr;
 }
 
@@ -1620,6 +1622,45 @@ void Editor::ajustarAMusica()
         return;
     }
     cambiado();
+}
+
+void Editor::ajustarAlRitmo(int cada)
+{
+    const Medio *m = m_p.audio.isEmpty() ? nullptr : m_p.medio(m_p.audio[pistaActual()].medio);
+    if (!m || cuenta() < 2 || m_buscandoRitmo)
+        return;
+    m_buscandoRitmo = true;
+    emit cambioRitmo();
+    QThreadPool::globalInstance()->start([this, cada, ruta = m->ruta, proyecto = m_p.id, id = m_p.audio[pistaActual()].id] {
+        const QList<qint64> golpes = golpesDe(ruta);
+        QMetaObject::invokeMethod(this, [=, this] {
+            m_buscandoRitmo = false;
+            emit cambioRitmo();
+            // Mientras se buscaba, la persona pudo abrir otro pase o quitar la pista.
+            const auto a = std::find_if(m_p.audio.cbegin(), m_p.audio.cend(), [&](const PistaAudio &x) { return x.id == id; });
+            const Medio *medio = a == m_p.audio.cend() ? nullptr : m_p.medio(a->medio);
+            if (m_p.id != proyecto || !medio)
+                return;
+            const qint64 tramo = (a->salida > 0 ? a->salida : medio->duracion) - a->entrada;
+            QList<qint64> enPase;
+            for (qint64 vuelta = 0; tramo > 0 && vuelta < (a->repetir ? 3600 * baseTiempo : 1); vuelta += tramo)
+                for (qint64 g : golpes)
+                    if (g >= a->entrada && g < a->entrada + tramo)
+                        enPase.append(a->inicio + vuelta + g - a->entrada);
+            Proyecto nuevo = m_p;
+            const int n = enPase.size() < 2 ? 0 : nuevo.alRitmo(enPase, cada);
+            if (n == 0) {
+                emit aviso(tr("No encontré un ritmo claro en esta canción."), true);
+                return;
+            }
+            tocar();
+            m_p = nuevo;
+            cambiado();
+            emit aviso(n == cuenta() - 1 ? tr("Las fotos ya cambian al ritmo de la canción.")
+                                         : tr("%1 de %2 cambios quedaron al ritmo: la canción se acaba antes que el pase.").arg(n).arg(cuenta() - 1),
+                       false);
+        });
+    });
 }
 
 void Editor::cambiarLienzo(int ancho, int alto)

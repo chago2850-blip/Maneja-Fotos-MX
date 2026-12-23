@@ -15,6 +15,7 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 - Color y luz, desenfoque, enfoque, viñeta, fondo verde transparente, bordes, sombras, formas, máscaras, grupos y 18 modos de fusión.
 - Títulos que entran y salen por letra, palabra o renglón, y video de 0.1× a 10× sin cambiar el tono del sonido.
 - Asistente que arma el pase completo en cuatro estilos y lo ajusta a la canción.
+- Cambios de foto al ritmo de la canción, que la app detecta sola.
 - Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
 - Seis transiciones propias: fundido, barrido suave, papel picado, biombo, oleaje y acercamiento.
 - Varias pistas de música, con forma de onda, volumen por puntos, y bajada automática cuando suena un video.

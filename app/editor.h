@@ -37,6 +37,7 @@ class Editor : public QObject {
     Q_PROPERTY(QVariantMap diapositiva READ diapositiva NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap capa READ capa NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap musica READ musica NOTIFY fichaCambio)
+    Q_PROPERTY(bool buscandoRitmo READ buscandoRitmo NOTIFY cambioRitmo)
     Q_PROPERTY(QVariantList pistas READ pistas NOTIFY fichaCambio)
     Q_PROPERTY(int pista READ pistaActual WRITE elegirPista NOTIFY fichaCambio)
     Q_PROPERTY(QSize lienzo READ lienzo NOTIFY proyectoCambio)
@@ -90,6 +91,7 @@ public:
     QStringList listaMovimientosTexto() const;
     QVariantList listaEstilosPase() const;
     QVariantMap musica() const; // la pista elegida
+    bool buscandoRitmo() const { return m_buscandoRitmo; }
     QVariantList pistas() const;
     int pistaActual() const;
     void elegirPista(int i);
@@ -170,6 +172,8 @@ public:
     Q_INVOKABLE void quitarPuntoVolumen(int i);
     Q_INVOKABLE void quitarMusica();
     Q_INVOKABLE void ajustarAMusica();
+    // Busca el ritmo de la pista elegida y pone ahí los cambios de foto; ver Proyecto::alRitmo.
+    Q_INVOKABLE void ajustarAlRitmo(int cada);
     // Acomoda todo el pase de una vez: duraciones, transiciones, movimientos y, si se piden, título y final.
     Q_INVOKABLE void armarPase(int estilo, const QString &titulo, const QString &final, bool conMusica);
     Q_INVOKABLE void importarMarca(const QUrl &archivo);
@@ -204,6 +208,7 @@ signals:
     void muestraCambio();
     void importacionCambio();
     void exportacionCambio();
+    void cambioRitmo();
     void aviso(const QString &texto, bool problema);
     void exportacionLista(const QUrl &archivo, const QString &tipo); // video, imagenes o respaldo
 
@@ -254,6 +259,7 @@ private:
     QTimer m_autoguardado;
     QString m_carpetaAuto;
     bool m_hayRecuperacion = false;
+    bool m_buscandoRitmo = false;
 };
 
 } // namespace mf

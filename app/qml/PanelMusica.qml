@@ -184,6 +184,19 @@ ColumnLayout {
             text: qsTr("La canción dura %1 y el pase, %2.").arg(Editor.reloj(raiz.pista.duracion ?? 0)).arg(Editor.reloj(Editor.duracion))
         }
         Boton { text: qsTr("Ajustar el pase a la canción"); Layout.fillWidth: true; enabled: Editor.cuenta > 0; onClicked: Editor.ajustarAMusica() }
+        Seccion { text: qsTr("Ritmo") }
+        Selector {
+            id: cada
+            model: [qsTr("En el golpe más cercano"), qsTr("Cada 2 golpes"), qsTr("Cada 4 golpes"), qsTr("Cada 8 golpes"), qsTr("Cada 16 golpes")]
+            Accessible.name: qsTr("Cuándo cambia la foto")
+        }
+        Boton {
+            text: Editor.buscandoRitmo ? qsTr("Escuchando la canción…") : qsTr("Cambiar fotos al ritmo")
+            Layout.fillWidth: true
+            enabled: Editor.cuenta > 1 && !Editor.buscandoRitmo
+            onClicked: Editor.ajustarAlRitmo([0, 2, 4, 8, 16][cada.currentIndex])
+        }
+        Seccion { text: qsTr("Archivo") }
         Boton { icono: "musica"; text: qsTr("Cambiar canción"); Layout.fillWidth: true; onClicked: raiz.pedirMusica(false) }
         Boton { icono: "borrar"; text: qsTr("Quitar pista"); Layout.fillWidth: true; onClicked: Editor.quitarMusica() }
     }

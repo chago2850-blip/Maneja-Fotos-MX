@@ -82,6 +82,29 @@ private slots:
         QVERIFY(!p.ajustarDuracion(100));
     }
 
+    void alRitmo()
+    {
+        QList<qint64> golpes;
+        for (int i = 0; i < 100; ++i)
+            golpes.append(desdeSegundos(0.2 + i * 0.5));
+        for (int cada : {0, 4, 8}) {
+            Proyecto p = pase({3, 7.3, 5.1, 2, 4.4}, 0.8);
+            QCOMPARE(p.alRitmo(golpes, cada), 4);
+            for (int i = 1; i < 5; ++i) {
+                const double t = aSegundos(p.inicio(i) + p.solape(i) / 2);
+                const double lugar = (t - 0.2) / 0.5;
+                QVERIFY2(std::abs(lugar - std::round(lugar)) < 0.01, qPrintable(QString::number(t)));
+                if (cada)
+                    QVERIFY(std::abs(t - 0.2 - 0.5 * cada * i) < 0.005);
+            }
+        }
+        // Cuando se acaba la música, las fotos que siguen no cambian de duración.
+        Proyecto p = pase({3, 3, 3, 3, 3}, 0);
+        QCOMPARE(p.alRitmo(golpes.first(10), 4), 2);
+        QCOMPARE(p.diapositivas[3].duracion, desdeSegundos(3));
+        QCOMPARE(pase({3, 3}).alRitmo({}, 0), 0);
+    }
+
     void animacion()
     {
         Animable a = 1.0;
