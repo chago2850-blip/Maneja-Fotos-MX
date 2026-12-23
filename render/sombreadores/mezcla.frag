@@ -14,8 +14,8 @@ layout(binding = 2) uniform sampler2D tb;
 const float PI = 3.14159265;
 
 vec2 lugar(vec2 p) { return zona.y > 0.5 ? vec2(p.x, 1.0 - p.y) : p; }
-vec3 A(vec2 p) { return textureLod(ta, lugar(p), 0.0).rgb; }
-vec3 B(vec2 p) { return textureLod(tb, lugar(p), 0.0).rgb; }
+vec3 A(vec2 p) { return texture(ta, lugar(p)).rgb; }
+vec3 B(vec2 p) { return texture(tb, lugar(p)).rgb; }
 float suave(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 
 vec3 fundido(float p) { return mix(A(v), B(v), suave(p)); }

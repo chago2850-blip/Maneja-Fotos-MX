@@ -2,6 +2,9 @@
 # Sombreadores, fuentes e iconos que usan la app y las pruebas.
 function(mfmx_recursos objetivo)
     qt_add_shaders(${objetivo} sombreadores
+        # 300es para que Android use GLSL moderno; 100es es el que prueban las versiones viejas de Qt.
+        # En GLSL ES 100 no hay textureLod.
+        GLSL "100es,300es,120,150"
         PREFIX "/"
         BASE "${CMAKE_SOURCE_DIR}/render"
         FILES

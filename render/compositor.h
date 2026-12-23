@@ -30,6 +30,8 @@ public:
     void componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QRhiRenderTarget *destino);
     // Verdadero si en el último cuadro faltó alguna imagen por cargar.
     bool incompleto() const { return m_incompleto; }
+    // Verdadero si la tarjeta gráfica rechazó un sombreador: el cuadro saldría negro.
+    bool falla() const { return m_falla; }
 
 private:
     struct Subida {
@@ -60,6 +62,7 @@ private:
     Almacen *m_almacen;
     bool m_esperar;
     bool m_incompleto = false;
+    bool m_falla = false;
     quint64 m_cuadro = 0;
 
     std::unique_ptr<QRhiBuffer> m_vertices, m_uniformes;

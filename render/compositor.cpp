@@ -114,8 +114,10 @@ void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTa
         }
         g->setShaderResourceBindings(enlaces);
         g->setRenderPassDescriptor(pase);
-        if (!g->create())
+        if (!g->create()) {
             qWarning("No se pudo crear el dibujo %s", frag);
+            m_falla = true;
+        }
         return g;
     };
 

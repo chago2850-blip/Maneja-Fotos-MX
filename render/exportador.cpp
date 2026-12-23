@@ -89,6 +89,8 @@ const QByteArray &Dibujante::cuadro(const Proyecto &p, qint64 t, bool *invertido
     u->readBackTexture(QRhiReadbackDescription(d->textura.get()), &d->lectura);
     cb->resourceUpdate(u);
     d->rhi->endOffscreenFrame();
+    if (d->compositor->falla())
+        throw ff::Error("La tarjeta gráfica de este equipo no pudo preparar el dibujo");
     if (d->lectura.data.size() < qsizetype(d->tamano.width()) * d->tamano.height() * 4)
         throw ff::Error("El motor gráfico no entregó el cuadro");
     *invertido = d->rhi->isYUpInFramebuffer();
