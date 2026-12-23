@@ -1,0 +1,69 @@
+<p align="center"><img src="recursos/logo/icono-256.png" width="128" alt="Logo de Maneja-Fotos-MX: un papel picado con el botón de reproducir"></p>
+
+# Maneja-Fotos-MX
+
+Pases de diapositivas con fotos, video, música y títulos, para Windows, macOS, Linux y Android.
+Es software libre bajo la [GPL, versión 3 o posterior](LICENSE): sin cuentas, sin marcas de agua,
+sin versiones de pago y sin topes de fotos, capas o duración.
+
+> Versión 0.1, en desarrollo. Ya se puede crear y exportar un pase completo.
+
+## Qué hace
+
+- Importa fotos (JPEG, PNG, WebP, GIF, TIFF, BMP), videos y música, también arrastrándolos a la ventana.
+- Cada diapositiva puede llevar varias capas de foto, video y texto, con posición, escala, giro, recorte y opacidad.
+- Movimiento entre un estado inicial y uno final, con ajustes listos para usar.
+- Seis transiciones propias: fundido, barrido suave, papel picado, biombo, oleaje y acercamiento.
+- Música con entrada y salida suaves, y ajuste del pase a la duración de la canción.
+- Formatos horizontal, vertical, cuadrado y otros.
+- Deshacer y rehacer, recuperación automática y búsqueda de archivos perdidos.
+- Exporta MP4 (H.264 y AAC) de 720p a 8K, hasta donde lo permita el equipo, a 24, 25, 30, 50 o 60 cuadros por segundo.
+
+La vista previa y la exportación usan el mismo motor, así que el video sale como se ve en pantalla.
+
+## Instalar
+
+Los paquetes de cada cambio están en la pestaña [Actions](../../actions/workflows/compilar.yml), al final de cada ejecución.
+Todavía no llevan firma de pago, por lo que el sistema mostrará una advertencia:
+
+| Sistema | Archivo | Qué hacer |
+|---|---|---|
+| Windows 10 (1809) u 11 | `…-instalador.exe` o el ZIP portátil | En el aviso de SmartScreen: «Más información» y «Ejecutar de todas formas» |
+| macOS 14.4 o posterior | `…-arm64.dmg` (Apple Silicon) o `…-x86_64.dmg` (Intel) | Intenta abrirla una vez y luego autorízala en Ajustes del Sistema › Privacidad y seguridad |
+| Linux de 64 bits (Ubuntu 22.04 o equivalente) | `.AppImage` o `.deb` | Al AppImage hay que darle permiso de ejecución |
+| Android 9 o posterior, ARM de 64 bits | `.apk` | Permite instalar apps desde el navegador o el gestor de archivos |
+
+## Desde la terminal
+
+```sh
+maneja-fotos-mx --exportar video.mp4 --alto 1080 pase.mfmx   # exporta sin abrir la ventana
+maneja-fotos-mx --autoprueba                                  # revisa que el motor funcione en este equipo
+```
+
+## Compilar
+
+Se necesita CMake 3.24, Ninja, un compilador de C++20, NASM y Qt 6.9 o posterior
+con los módulos *Qt Shader Tools* y *Qt Image Formats*.
+
+```sh
+paquetes/ffmpeg/construir.sh linux ffmpeg        # o macos; en Windows: paquetes\windows\ffmpeg.cmd ffmpeg
+cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=/ruta/a/Qt -DMFMX_FFMPEG=$PWD/ffmpeg
+cmake --build build
+ctest --test-dir build
+```
+
+Los pasos exactos de cada sistema están en [`compilar.yml`](.github/workflows/compilar.yml).
+
+| Carpeta | Contenido |
+|---|---|
+| `nucleo` | Proyecto, tiempo, animación y formato `.mfmx` |
+| `medios` | Lectura, mezcla y codificación con FFmpeg |
+| `render` | Composición, transiciones y exportación |
+| `app` | Interfaz |
+| `paquetes` | Instaladores de cada sistema |
+| `pruebas` | Pruebas automáticas |
+
+## Licencias
+
+El código y el logo son GPL-3.0-or-later. Los componentes de terceros están en [`TERCEROS.md`](TERCEROS.md).
+Los códecs H.264 y AAC pueden estar sujetos a patentes en algunos países; la GPL no las resuelve.

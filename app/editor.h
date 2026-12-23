@@ -161,7 +161,9 @@ signals:
     void exportacionLista(const QUrl &archivo);
 
 private:
-    void tocar(const QString &grupo = {}); // guarda el estado para deshacer antes de un cambio
+    // Guarda el estado para deshacer, antes de un cambio. Los datos quedan compartidos con el
+    // historial: hay que volver a pedir d() o c() después, o el cambio también alteraría la copia.
+    void tocar(const QString &grupo = {});
     void cambiado();                       // después de un cambio
     void cargar(const Proyecto &p, const QString &ruta);
     void refrescar();

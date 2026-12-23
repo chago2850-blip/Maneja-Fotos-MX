@@ -627,6 +627,7 @@ void Editor::cambiarDiapositiva(const QString &campo, const QVariant &valor)
     if (!x)
         return;
     tocar(x->id + campo);
+    x = d();
     if (campo == u"duracion")
         x->cambiarDuracion(desdeSegundos(valor.toDouble()));
     else if (campo == u"fondo")
@@ -767,6 +768,7 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     if (!k)
         return;
     tocar(k->id + campo);
+    k = c();
     m_editando = true;
     auto poner = [&](Animable &a, double v) {
         if (!std::isfinite(v))
@@ -832,6 +834,7 @@ void Editor::moverYEscalar(double x, double y, double escala, double giro)
     if (!k)
         return;
     tocar(k->id + QStringLiteral("arrastre"));
+    k = c();
     auto poner = [&](Animable &a, double v) {
         if (!a.animado())
             a.fijar(v);
@@ -878,6 +881,7 @@ void Editor::moverCapa(int de, int a)
     if (!x || de == a || de < 0 || a < 0 || de >= x->capas.size() || a >= x->capas.size())
         return;
     tocar(QStringLiteral("capas") + x->capas[de].id);
+    x = d();
     x->capas.move(de, a);
     m_capa = a;
     cambiado();
