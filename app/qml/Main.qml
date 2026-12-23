@@ -52,6 +52,7 @@ ApplicationWindow {
     Action { id: aGuardar; text: qsTr("Guardar"); shortcut: "Ctrl+S"; onTriggered: ventana.guardar() }
     Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: "Ctrl+Shift+S"; onTriggered: guardarComo.open() }
     Action { id: aBuscar; text: qsTr("Buscar archivos perdidos…"); enabled: Editor.perdidos > 0; onTriggered: carpetaPerdidos.open() }
+    Action { id: aArmar; text: qsTr("Armar el pase…"); enabled: Editor.cuenta > 0; onTriggered: armar.open() }
     Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0 && !Editor.exportando; onTriggered: exportar.open() }
     Action { id: aImagenes; text: qsTr("Exportar imágenes…"); enabled: aExportar.enabled; onTriggered: imagenes.open() }
     Action { id: aRespaldo; text: qsTr("Respaldar con fotos y música…"); enabled: aExportar.enabled; onTriggered: respaldo.open() }
@@ -88,6 +89,7 @@ ApplicationWindow {
                     OpcionMenu { action: aGuardar }
                     OpcionMenu { action: aGuardarComo }
                     OpcionMenu { action: aBuscar }
+                    OpcionMenu { action: aArmar }
                     OpcionMenu { action: aExportar }
                     OpcionMenu { action: aImagenes }
                     OpcionMenu { action: aRespaldo }
@@ -284,6 +286,7 @@ ApplicationWindow {
     FileDialog { id: zipImagenes; fileMode: FileDialog.SaveFile; defaultSuffix: "zip"; nameFilters: ventana.tiposZip; onAccepted: Editor.exportarImagenes(selectedFile, imagenes.alto, imagenes.formato) }
     FolderDialog { id: carpetaImagenes; onAccepted: Editor.exportarImagenes(selectedFolder, imagenes.alto, imagenes.formato) }
     DialogoImagenes { id: imagenes; onElegido: Editor.movil ? zipImagenes.open() : carpetaImagenes.open() }
+    DialogoArmar { id: armar }
     DialogoExportar {
         id: exportar
         onElegido: (alto, calidad, rapido) => {

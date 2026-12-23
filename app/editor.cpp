@@ -1518,6 +1518,96 @@ void Editor::quitarMarca()
     cambiado();
 }
 
+namespace {
+struct EstiloPase {
+    double foto, transicion; // segundos
+    QList<const char *> transiciones, movimientos;
+    MovimientoTexto titulo;
+    PiezaTexto pieza;
+    const char *fuente;
+    QColor fondo, letra;
+};
+const QList<EstiloPase> &estilosPase()
+{
+    static const QList<EstiloPase> e{
+        {6, 1.5, {"fundido"}, {"acercar", "alejar"}, MovimientoTexto::Aparecer, PiezaTexto::Palabra, "Fraunces", "#141314", "#FFF6E5"},
+        {4, 0.8, {"papel-picado", "barrido", "oleaje"}, {"izquierda", "acercar", "derecha", "alejar", "arriba"}, MovimientoTexto::Subir, PiezaTexto::Palabra, "Pacifico", "#D81E72", "#FFF6E5"},
+        {2, 0.3, {"corte", "acercamiento", "corte", "barrido"}, {"acercar", "derecha", "alejar", "izquierda"}, MovimientoTexto::Crecer, PiezaTexto::Palabra, "Anton", "#3A1029", "#FFC93C"},
+        {5, 1, {"fundido"}, {"quieto"}, MovimientoTexto::Escribir, PiezaTexto::Letra, "Figtree", "#FFFFFF", "#201A1D"},
+    };
+    return e;
+}
+} // namespace
+
+QVariantList Editor::listaEstilosPase() const
+{
+    return {QVariantMap{{"nombre", tr("Recuerdos")}, {"nota", tr("Lento y suave, para fotos de familia.")}},
+            QVariantMap{{"nombre", tr("Fiesta")}, {"nota", tr("Alegre, con transiciones de papel picado.")}},
+            QVariantMap{{"nombre", tr("Ritmo rápido")}, {"nota", tr("Fotos cortas, para redes y viajes.")}},
+            QVariantMap{{"nombre", tr("Exposición")}, {"nota", tr("Fotos quietas y completas, sin distracciones.")}}};
+}
+
+void Editor::armarPase(int estilo, const QString &titulo, const QString &final, bool conMusica)
+{
+    if (!cuenta() || estilo < 0 || estilo >= estilosPase().size())
+        return;
+    const EstiloPase &e = estilosPase()[estilo];
+    tocar();
+    auto letrero = [&](const QString &texto) {
+        Diapositiva x;
+        x.id = nuevoId();
+        x.nombre = texto;
+        x.fondo = e.fondo;
+        Capa k;
+        k.id = nuevoId();
+        k.tipo = TipoCapa::Texto;
+        k.texto.contenido = texto;
+        k.texto.fuente = QLatin1String(e.fuente);
+        k.texto.color = e.letra;
+        k.texto.tamano = 0.13;
+        k.texto.sombra = false;
+        k.animaTexto.entra = e.titulo;
+        k.animaTexto.pieza = e.pieza;
+        x.capas.append(k);
+        return x;
+    };
+    int n = 0;
+    for (Diapositiva &x : m_p.diapositivas) {
+        Capa *foto = !x.capas.isEmpty() && x.capas.first().tipo == TipoCapa::Imagen ? &x.capas.first() : nullptr;
+        if (foto) {
+            x.cambiarDuracion(desdeSegundos(e.foto));
+            const auto *m = e.movimientos[n % e.movimientos.size()];
+            mover(*foto, QLatin1String(m), x.duracion);
+            if (qstrcmp(m, "quieto") == 0)
+                foto->encaje = Encaje::Contener;
+        }
+        x.transicion.tipo = QLatin1String(e.transiciones[n % e.transiciones.size()]);
+        x.transicion.duracion = desdeSegundos(e.transicion);
+        ++n;
+    }
+    if (!titulo.trimmed().isEmpty())
+        m_p.diapositivas.prepend(letrero(titulo.trimmed()));
+    if (!final.trimmed().isEmpty())
+        m_p.diapositivas.append(letrero(final.trimmed()));
+    for (Diapositiva *x : {&m_p.diapositivas.first(), &m_p.diapositivas.last()})
+        if (x->capas.size() == 1 && x->capas.first().tipo == TipoCapa::Texto)
+            x->transicion.duracion = desdeSegundos(e.transicion);
+    m_actual = 0;
+    m_capa = -1;
+    bool cabe = true;
+    if (conMusica && !m_p.audio.isEmpty()) {
+        const Proyecto antes = m_p;
+        // Con menos de un segundo por foto no se alcanza a ver nada.
+        const double cancion = musica()["duracion"].toDouble();
+        cabe = cancion >= cuenta() && m_p.ajustarDuracion(desdeSegundos(cancion));
+        if (!cabe)
+            m_p = antes;
+    }
+    cambiado();
+    if (!cabe)
+        emit aviso(tr("La canción es demasiado corta para tantas diapositivas, así que el pase conservó su duración."), true);
+}
+
 void Editor::ajustarAMusica()
 {
     const QVariantMap m = musica();

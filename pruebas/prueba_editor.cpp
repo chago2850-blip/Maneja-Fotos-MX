@@ -2,8 +2,10 @@
 #include "app/editor.h"
 #include "medios/mezclador.h"
 #include "nucleo/archivo.h"
+#include "render/compositor.h"
 
 #include <QAbstractItemModelTester>
+#include <QFontDatabase>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QtTest>
@@ -43,6 +45,8 @@ private slots:
         // Sin nombres, QSettings no guarda nada en Windows.
         QCoreApplication::setOrganizationName(QStringLiteral("Maneja-Fotos-MX"));
         QCoreApplication::setApplicationName(QStringLiteral("prueba"));
+        for (const QString &f : QDir(":/fuentes").entryList())
+            QFontDatabase::addApplicationFont(":/fuentes/" + f);
         for (int i = 0; i < 4; ++i) {
             QImage im(300 + i * 100, 300, QImage::Format_RGB32);
             im.fill(QColor::fromHsv(i * 80, 200, 200));
@@ -262,6 +266,32 @@ private slots:
         QVERIFY(volumen(4) < 0.001f);
         e.quitarMusica();
         QCOMPARE(e.pistas().size(), 1);
+    }
+
+    void armarPase()
+    {
+        Editor e(nullptr);
+        e.importar(m_fotos);
+        QVERIFY(esperarImportacion(e, 4));
+        const QString cancion = m_dir.filePath("cancion.wav");
+        escribirWav(cancion, 20, [](int i) { return qint16(i % 100 < 50 ? 8000 : -8000); });
+        e.importarMusica(QUrl::fromLocalFile(cancion));
+        QTRY_COMPARE(e.pistas().size(), 1);
+        const Proyecto antes = e.proyecto();
+        for (int i = 0; i < e.listaEstilosPase().size(); ++i) {
+            e.armarPase(i, "Boda de Ana", "Fin", true);
+            QCOMPARE(e.cuenta(), 6);
+            QCOMPARE(e.proyecto().diapositivas.first().capas.first().texto.contenido, "Boda de Ana");
+            QVERIFY(std::abs(e.duracion() - 20) < 0.05);
+            for (const Diapositiva &d : e.proyecto().diapositivas)
+                QVERIFY2(std::any_of(mf::transiciones().begin(), mf::transiciones().end(), [&](const auto &t) { return d.transicion.tipo == QLatin1String(t.id); }),
+                         qPrintable(d.transicion.tipo));
+            for (const Diapositiva &d : e.proyecto().diapositivas)
+                for (const Capa &c : d.capas)
+                    QVERIFY(c.tipo != TipoCapa::Texto || QFontDatabase::families().contains(c.texto.fuente));
+            e.deshacer();
+            QCOMPARE(e.proyecto(), antes);
+        }
     }
 
     void velocidadSinCambiarElTono()

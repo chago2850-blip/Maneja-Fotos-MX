@@ -50,6 +50,7 @@ class Editor : public QObject {
     Q_PROPERTY(bool hayAspecto READ hayAspecto NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap marca READ marca NOTIFY fichaCambio)
     Q_PROPERTY(QStringList movimientosTexto READ listaMovimientosTexto CONSTANT)
+    Q_PROPERTY(QVariantList estilosPase READ listaEstilosPase CONSTANT)
     Q_PROPERTY(QVariantList curvas READ listaCurvas CONSTANT)
     Q_PROPERTY(int perdidos READ perdidos NOTIFY proyectoCambio)
     Q_PROPERTY(int importando READ importando NOTIFY importacionCambio)
@@ -87,6 +88,7 @@ public:
     QVariantMap capa() const;
     QVariantMap marca() const;
     QStringList listaMovimientosTexto() const;
+    QVariantList listaEstilosPase() const;
     QVariantMap musica() const; // la pista elegida
     QVariantList pistas() const;
     int pistaActual() const;
@@ -168,6 +170,8 @@ public:
     Q_INVOKABLE void quitarPuntoVolumen(int i);
     Q_INVOKABLE void quitarMusica();
     Q_INVOKABLE void ajustarAMusica();
+    // Acomoda todo el pase de una vez: duraciones, transiciones, movimientos y, si se piden, título y final.
+    Q_INVOKABLE void armarPase(int estilo, const QString &titulo, const QString &final, bool conMusica);
     Q_INVOKABLE void importarMarca(const QUrl &archivo);
     Q_INVOKABLE void cambiarMarca(const QString &campo, double valor); // lugar, tamano, margen u opacidad
     Q_INVOKABLE void quitarMarca();

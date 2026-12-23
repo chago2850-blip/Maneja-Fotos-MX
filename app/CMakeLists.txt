@@ -26,6 +26,7 @@ qt_add_qml_module(maneja-fotos-mx
         qml/Colores.qml
         qml/Cuadro.qml
         qml/Deslizador.qml
+        qml/DialogoArmar.qml
         qml/DialogoExportar.qml
         qml/DialogoImagenes.qml
         qml/Escenario.qml
