@@ -19,7 +19,7 @@ env:
 
 jobs:
   linux:
-    if: ${{ !contains(github.event.head_commit.message, '[solo android]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[solo ') || contains(github.event.head_commit.message, '[solo linux]') }}
     name: Linux
     # La versión más antigua disponible, para que el paquete sirva en más distribuciones.
     runs-on: ubuntu-22.04
@@ -78,7 +78,7 @@ jobs:
         with: { name: linux, path: salida/*, if-no-files-found: error }
 
   windows:
-    if: ${{ !contains(github.event.head_commit.message, '[solo android]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[solo ') || contains(github.event.head_commit.message, '[solo windows]') }}
     name: Windows
     runs-on: windows-2022
     steps:
@@ -122,9 +122,11 @@ jobs:
           export PATH="/c/Qt/$QT/msvc2022_64/bin:$PATH"
           ctest --test-dir build -C Release --output-on-failure
       - name: Paquetes
+        if: ${{ !cancelled() }}
         shell: pwsh
-        run: paquetes\windows\empaquetar.ps1 -Compilado build\app\Release -Qt "C:\Qt\$env:QT\msvc2022_64" -Salida salida
+        run: paquetes\windows\empaquetar.ps1 -Compilado build\Release -Qt "C:\Qt\$env:QT\msvc2022_64" -Salida salida
       - name: Instalar y probar
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           Rename-Item C:\Qt C:\Qt-oculto
@@ -138,7 +140,7 @@ jobs:
         with: { name: windows, path: salida/*, if-no-files-found: error }
 
   macos:
-    if: ${{ !contains(github.event.head_commit.message, '[solo android]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[solo ') || contains(github.event.head_commit.message, '[solo macos]') }}
     name: macOS (${{ matrix.arq }})
     strategy:
       fail-fast: false
@@ -199,6 +201,7 @@ jobs:
         with: { name: "macos-${{ matrix.arq }}", path: salida/*, if-no-files-found: error }
 
   android:
+    if: ${{ !contains(github.event.head_commit.message, '[solo ') || contains(github.event.head_commit.message, '[solo android]') }}
     name: Android (${{ matrix.abi }})
     strategy:
       fail-fast: false
