@@ -144,6 +144,36 @@ void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
         comprobar(cerca > 90 && cerca < 235 && parecido(im.pixelColor(lejos), rojo, 6),
                   QStringLiteral("efecto desenfoque: %1 %2").arg(cerca).arg(ver(im.pixelColor(lejos))));
     }
+    {
+        // Un título por letras: a media entrada se ve la primera y todavía no la última.
+        auto titulo = [&](const char *nombre, qint64 t) {
+            Proyecto p = base;
+            Diapositiva d;
+            d.id = nuevoId();
+            d.fondo = Qt::black;
+            Capa k;
+            k.id = QStringLiteral("titulo");
+            k.tipo = TipoCapa::Texto;
+            k.texto.contenido = QStringLiteral("HOLA MÉXICO");
+            k.texto.tamano = 0.2;
+            k.texto.sombra = false;
+            k.animaTexto.entra = MovimientoTexto::Subir;
+            d.capas = {k};
+            p.diapositivas = {d};
+            const QImage im = dib.imagen(p, t);
+            im.save(dir.filePath(QStringLiteral("efecto-%1.png").arg(QLatin1String(nombre))));
+            int lados[2] = {};
+            for (int y = 0; y < im.height(); ++y)
+                for (int x = 0; x < im.width(); ++x)
+                    lados[x >= im.width() / 2] += im.pixelColor(x, y).red() > 128;
+            return std::pair(lados[0], lados[1]);
+        };
+        const auto nada = titulo("titulo-0", 0), medio = titulo("titulo-1", baseTiempo * 3 / 4), todo = titulo("titulo-2", baseTiempo * 2);
+        comprobar(nada.first + nada.second == 0 && medio.first > medio.second * 2 && todo.second > 1500
+                      && std::abs(medio.first - todo.first) < todo.first,
+                  QStringLiteral("título por letras: %1+%2, %3+%4, %5+%6").arg(nada.first).arg(nada.second).arg(medio.first)
+                      .arg(medio.second).arg(todo.first).arg(todo.second));
+    }
     comparar(QStringLiteral("quitar un color"), pintar("clave", [&](Diapositiva &d) {
                  d.capas[0].clave = {true, rojo, 0.35, 0.15};
              }),

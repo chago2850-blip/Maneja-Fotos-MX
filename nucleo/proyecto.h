@@ -93,6 +93,26 @@ struct EstiloTexto {
     bool operator==(const EstiloTexto &) const = default;
 };
 
+// Cómo entra y cómo sale un título, pieza por pieza.
+enum class MovimientoTexto { Ninguno, Aparecer, Subir, Bajar, Lateral, Crecer, Girar, Escribir };
+constexpr int cuantosMovimientosTexto = 8;
+enum class PiezaTexto { Letra, Palabra, Renglon };
+
+struct AnimacionTexto {
+    MovimientoTexto entra = MovimientoTexto::Ninguno, sale = MovimientoTexto::Ninguno;
+    PiezaTexto pieza = PiezaTexto::Letra;
+    qint64 duraEntrada = baseTiempo * 3 / 2, duraSalida = baseTiempo;
+    bool activa() const { return entra != MovimientoTexto::Ninguno || sale != MovimientoTexto::Ninguno; }
+    bool operator==(const AnimacionTexto &) const = default;
+};
+
+// Dónde está una pieza a medio camino, respecto a su lugar final.
+struct EstadoPieza {
+    double opacidad = 1, dx = 0, dy = 0, escala = 1, giro = 0; // dx y dy, en alturas de renglón
+    bool operator==(const EstadoPieza &) const = default;
+};
+EstadoPieza estadoDePieza(const AnimacionTexto &a, int i, int total, qint64 t, qint64 duracion);
+
 // El orden coincide con el del sombreador de fusión.
 enum class Fusion {
     Normal, Oscurecer, Multiplicar, Quemar, Aclarar, Pantalla, Sobreexponer, Sumar, Superponer, LuzSuave,
@@ -175,6 +195,7 @@ struct Capa {
     bool mascaraLuz = false;       // usa la claridad de la máscara en vez de su transparencia
     bool mascaraInvertida = false;
     EstiloTexto texto;
+    AnimacionTexto animaTexto;
     // Solo video
     qint64 entrada = 0;
     qint64 salida = 0; // 0: hasta el final

@@ -168,6 +168,32 @@ ColumnLayout {
             onCambio: v => Editor.cambiarCapa("tamano", v)
         }
         Interruptor { text: qsTr("Sombra"); valor: raiz.capa.sombra ?? false; onCambio: v => Editor.cambiarCapa("sombra", v) }
+        Plegable {
+            titulo: qsTr("Entrada y salida del título")
+            usado: (raiz.capa.textoEntra ?? 0) > 0 || (raiz.capa.textoSale ?? 0) > 0
+            Rotulo { text: qsTr("Cómo entra") }
+            Selector { model: Editor.movimientosTexto; currentIndex: raiz.capa.textoEntra ?? 0; Accessible.name: qsTr("Cómo entra"); onActivated: i => Editor.cambiarCapa("textoEntra", i) }
+            Deslizador { visible: (raiz.capa.textoEntra ?? 0) > 0; nombre: qsTr("Duración"); valor: raiz.capa.textoDuraEntrada ?? 1.5; de: 0.1; a: 10; decimales: 1; unidad: "s"; neutro: 1.5; onCambio: v => Editor.cambiarCapa("textoDuraEntrada", v) }
+            Rotulo { text: qsTr("Cómo sale") }
+            Selector { model: Editor.movimientosTexto; currentIndex: raiz.capa.textoSale ?? 0; Accessible.name: qsTr("Cómo sale"); onActivated: i => Editor.cambiarCapa("textoSale", i) }
+            Deslizador { visible: (raiz.capa.textoSale ?? 0) > 0; nombre: qsTr("Duración"); valor: raiz.capa.textoDuraSalida ?? 1; de: 0.1; a: 10; decimales: 1; unidad: "s"; neutro: 1; onCambio: v => Editor.cambiarCapa("textoDuraSalida", v) }
+            RowLayout {
+                visible: (raiz.capa.textoEntra ?? 0) > 0 || (raiz.capa.textoSale ?? 0) > 0
+                Layout.fillWidth: true
+                spacing: 4
+                Repeater {
+                    model: [qsTr("Por letra"), qsTr("Por palabra"), qsTr("Por renglón")]
+                    Boton {
+                        required property string modelData
+                        required property int index
+                        text: modelData
+                        Layout.fillWidth: true
+                        checked: raiz.capa.textoPieza === index
+                        onClicked: Editor.cambiarCapa("textoPieza", index)
+                    }
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------- Color o degradado

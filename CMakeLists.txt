@@ -38,7 +38,7 @@ foreach(l avformat avcodec swscale swresample avutil x264 dav1d)
     target_link_libraries(ffmpeg INTERFACE "${LIB_${l}}")
 endforeach()
 if(WIN32)
-    target_link_libraries(ffmpeg INTERFACE bcrypt ole32 user32 secur32 ws2_32 mfuuid strmiids)
+    target_link_libraries(ffmpeg INTERFACE bcrypt ole32 user32 secur32 ws2_32 mfuuid strmiids dxguid)
 elseif(APPLE)
     target_link_libraries(ffmpeg INTERFACE "-framework VideoToolbox" "-framework CoreMedia" "-framework CoreVideo"
                           "-framework CoreFoundation" "-framework CoreServices")

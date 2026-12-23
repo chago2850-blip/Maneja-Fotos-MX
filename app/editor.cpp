@@ -989,6 +989,11 @@ QVariantMap Editor::capa() const
             {"negrita", k->texto.negrita},
             {"cursiva", k->texto.cursiva},
             {"sombra", k->texto.sombra},
+            {"textoEntra", int(k->animaTexto.entra)},
+            {"textoSale", int(k->animaTexto.sale)},
+            {"textoPieza", int(k->animaTexto.pieza)},
+            {"textoDuraEntrada", aSegundos(k->animaTexto.duraEntrada)},
+            {"textoDuraSalida", aSegundos(k->animaTexto.duraSalida)},
             {"entrada", aSegundos(k->entrada)},
             {"salida", aSegundos(k->salida > 0 || !m ? k->salida : m->duracion)},
             {"largo", m ? aSegundos(m->duracion) : 0.0},
@@ -1074,6 +1079,11 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     else if (campo == u"negrita") k->texto.negrita = valor.toBool();
     else if (campo == u"cursiva") k->texto.cursiva = valor.toBool();
     else if (campo == u"sombra") k->texto.sombra = valor.toBool();
+    else if (campo == u"textoEntra") k->animaTexto.entra = MovimientoTexto(std::clamp(valor.toInt(), 0, cuantosMovimientosTexto - 1));
+    else if (campo == u"textoSale") k->animaTexto.sale = MovimientoTexto(std::clamp(valor.toInt(), 0, cuantosMovimientosTexto - 1));
+    else if (campo == u"textoPieza") k->animaTexto.pieza = PiezaTexto(std::clamp(valor.toInt(), 0, 2));
+    else if (campo == u"textoDuraEntrada") k->animaTexto.duraEntrada = desdeSegundos(std::clamp(n, 0.1, 30.0));
+    else if (campo == u"textoDuraSalida") k->animaTexto.duraSalida = desdeSegundos(std::clamp(n, 0.1, 30.0));
     else if (campo == u"entrada" || campo == u"salida") {
         const Medio *m = m_p.medio(k->medio);
         const qint64 largo = m ? m->duracion : 0;
@@ -1453,6 +1463,12 @@ void Editor::quitarMusica()
     tocar();
     m_p.audio.removeAt(pistaActual());
     cambiado();
+}
+
+QStringList Editor::listaMovimientosTexto() const
+{
+    // En el orden de MovimientoTexto.
+    return {tr("Sin animación"), tr("Aparecer"), tr("Subir"), tr("Bajar"), tr("De lado"), tr("Crecer"), tr("Girar"), tr("Máquina de escribir")};
 }
 
 QVariantMap Editor::marca() const

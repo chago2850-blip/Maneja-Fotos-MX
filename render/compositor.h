@@ -74,6 +74,14 @@ private:
     std::vector<Dibujo> capa(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, const Capa &c, qint64 t,
                              QSizeF lienzo);
     void crearLienzo(int i, QSize tamano);
+    const QList<QRectF> &piezas(const Capa &c, QSizeF lienzo);
+    struct Piezas {
+        EstiloTexto estilo;
+        QSizeF lienzo;
+        PiezaTexto pieza;
+        QList<QRectF> zonas;
+    };
+    QHash<QString, Piezas> m_piezas; // por capa
     QRhiShaderResourceBindings *enlazar(std::initializer_list<int> lienzos);
     Subida *subir(QRhiResourceUpdateBatch *u, const QString &clave, const Textura &t);
     Datos pantallaCompleta() const;

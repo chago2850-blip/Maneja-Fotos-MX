@@ -219,6 +219,14 @@ static void ponerColor(float (&v)[4], const QColor &c)
     poner(v, lineal(c.redF()), lineal(c.greenF()), lineal(c.blueF()), c.alphaF());
 }
 
+const QList<QRectF> &Compositor::piezas(const Capa &c, QSizeF lienzo)
+{
+    Piezas &p = m_piezas[c.id];
+    if (p.zonas.isEmpty() || p.estilo != c.texto || p.lienzo != lienzo || p.pieza != c.animaTexto.pieza)
+        p = {c.texto, lienzo, c.animaTexto.pieza, piezasTexto(c.texto, lienzo, c.animaTexto.pieza)};
+    return p.zonas;
+}
+
 std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d,
                                                  const Capa &c, qint64 t, QSizeF lienzo)
 {
@@ -330,6 +338,37 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         premultiplicado(x.color1, c.relleno.color1);
         premultiplicado(x.color2, c.relleno.color2);
         poner(x.relleno, c.relleno.tipo, std::cos(g), std::sin(g), 0);
+    }
+    if (c.tipo == TipoCapa::Texto && c.animaTexto.activa()) {
+        const QList<QRectF> &zonas = piezas(c, lienzo);
+        std::vector<EstadoPieza> estados;
+        for (int i = 0; i < zonas.size(); ++i)
+            estados.push_back(estadoDePieza(c.animaTexto, i, int(zonas.size()), t, d.duracion));
+        // En reposo el título se dibuja entero, sin cortes entre letras.
+        if (std::any_of(estados.begin(), estados.end(), [](const EstadoPieza &e) { return e != EstadoPieza(); })) {
+            const QTransform entera = transformar(d, c, t, natural, lienzo);
+            const double renglon = c.texto.tamano * alto;
+            for (int i = 0; i < zonas.size(); ++i) {
+                const EstadoPieza &e = estados[size_t(i)];
+                if (e.opacidad <= 0 || e.escala <= 0)
+                    continue;
+                const QRectF &q = zonas[i];
+                const QSizeF px(q.width() * base.width(), q.height() * base.height());
+                QTransform local = QTransform::fromTranslate(-0.5, -0.5) * QTransform::fromScale(px.width(), px.height());
+                local *= QTransform().rotate(e.giro) * QTransform::fromScale(e.escala, e.escala);
+                local *= QTransform::fromTranslate(q.center().x() * base.width() + e.dx * renglon,
+                                                   q.center().y() * base.height() + e.dy * renglon);
+                local *= QTransform::fromScale(1 / base.width(), 1 / base.height());
+                Datos y = x;
+                const QMatrix4x4 mp = orto * QMatrix4x4(local * entera);
+                std::memcpy(y.matriz, mp.constData(), sizeof y.matriz);
+                poner(y.zona, q.x(), q.y(), q.width(), q.height());
+                poner(y.medida, 0, 0, px.width(), px.height());
+                y.datos[0] = float(opacidad * e.opacidad);
+                r.push_back({enlaces, escribir(y)});
+            }
+            return r;
+        }
     }
     r.push_back({enlaces, escribir(x)});
     return r;

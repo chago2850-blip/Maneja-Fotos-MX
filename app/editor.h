@@ -49,6 +49,7 @@ class Editor : public QObject {
     Q_PROPERTY(double instante READ instante WRITE fijarInstante NOTIFY fichaCambio)
     Q_PROPERTY(bool hayAspecto READ hayAspecto NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap marca READ marca NOTIFY fichaCambio)
+    Q_PROPERTY(QStringList movimientosTexto READ listaMovimientosTexto CONSTANT)
     Q_PROPERTY(QVariantList curvas READ listaCurvas CONSTANT)
     Q_PROPERTY(int perdidos READ perdidos NOTIFY proyectoCambio)
     Q_PROPERTY(int importando READ importando NOTIFY importacionCambio)
@@ -85,6 +86,7 @@ public:
     QVariantMap diapositiva() const;
     QVariantMap capa() const;
     QVariantMap marca() const;
+    QStringList listaMovimientosTexto() const;
     QVariantMap musica() const; // la pista elegida
     QVariantList pistas() const;
     int pistaActual() const;

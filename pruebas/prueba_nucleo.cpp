@@ -135,6 +135,7 @@ private slots:
         k.relleno = {2, QColor(1, 2, 3, 4), QColor(5, 6, 7), 30};
         k.silueta = {Forma::Flor, 0.1, 0.2, 0.03, QColor(9, 8, 7), 0.5, 0.6};
         k.velocidad = 1.5;
+        k.animaTexto = {MovimientoTexto::Subir, MovimientoTexto::Girar, PiezaTexto::Palabra, 777, 888};
         k.clave = {true, QColor(1, 2, 3), 0.4, 0.2};
         k.ajustes.temperatura = -0.4;
         k.ajustes.desenfoque.animar(0, 1, desdeSegundos(5));
@@ -160,6 +161,7 @@ private slots:
         QCOMPARE(r.silueta, k.silueta);
         QCOMPARE(r.clave, k.clave);
         QCOMPARE(r.velocidad, k.velocidad);
+        QCOMPARE(r.animaTexto, k.animaTexto);
         QCOMPARE(r.ajustes, k.ajustes);
         QCOMPARE(r.inclinaX, k.inclinaX);
         QCOMPARE(r.sesgoY, k.sesgoY);
@@ -271,6 +273,23 @@ private slots:
         QCOMPARE(QDir(dir.filePath("a/b")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList({"medios", "pase.mfmx"}));
         QCOMPARE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"a"});
         QCOMPARE(QDir(dir.filePath("a")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"b"});
+    }
+
+    void textoAnimado()
+    {
+        AnimacionTexto a{MovimientoTexto::Subir, MovimientoTexto::Aparecer, PiezaTexto::Letra, baseTiempo, baseTiempo};
+        const qint64 dura = 5 * baseTiempo;
+        for (int m = 1; m < cuantosMovimientosTexto; ++m) {
+            a.entra = a.sale = MovimientoTexto(m);
+            for (int i = 0; i < 10; ++i) {
+                QCOMPARE(estadoDePieza(a, i, 10, 0, dura).opacidad, 0.0);
+                QCOMPARE(estadoDePieza(a, i, 10, baseTiempo, dura), EstadoPieza());
+                QCOMPARE(estadoDePieza(a, i, 10, 4 * baseTiempo, dura), EstadoPieza());
+                QCOMPARE(estadoDePieza(a, i, 10, dura, dura).opacidad, 0.0);
+            }
+            // La primera letra va por delante de la última.
+            QVERIFY(estadoDePieza(a, 0, 10, baseTiempo / 2, dura).opacidad > estadoDePieza(a, 9, 10, baseTiempo / 2, dura).opacidad);
+        }
     }
 
     void fotosHeic()

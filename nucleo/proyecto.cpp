@@ -525,6 +525,12 @@ static QJsonObject aJson(const Capa &c)
         o["silencio"] = c.silencio;
     }
     ponerSi(o, "velocidad", c.velocidad, c.velocidad != 1);
+    if (c.animaTexto.activa())
+        o["animaTexto"] = QJsonObject{{"entra", int(c.animaTexto.entra)}, {"sale", int(c.animaTexto.sale)},
+                                      {"pieza", int(c.animaTexto.pieza)}, {"duraEntrada", c.animaTexto.duraEntrada},
+                                      {"duraSalida", c.animaTexto.duraSalida}};
+    else
+        o.remove("animaTexto");
     if (c.clave.activa)
         o["claveColor"] = QJsonObject{{"color", c.clave.color.name()}, {"alcance", c.clave.alcance}, {"suavidad", c.clave.suavidad}};
     else
@@ -763,6 +769,12 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.texto.negrita = t["negrita"].toBool(true);
             c.texto.cursiva = t["cursiva"].toBool();
             c.texto.sombra = t["sombra"].toBool(true);
+            const QJsonValue at = w["animaTexto"];
+            c.animaTexto.entra = MovimientoTexto(std::clamp(at["entra"].toInt(), 0, cuantosMovimientosTexto - 1));
+            c.animaTexto.sale = MovimientoTexto(std::clamp(at["sale"].toInt(), 0, cuantosMovimientosTexto - 1));
+            c.animaTexto.pieza = PiezaTexto(std::clamp(at["pieza"].toInt(), 0, 2));
+            c.animaTexto.duraEntrada = tiempo(at["duraEntrada"], c.animaTexto.duraEntrada);
+            c.animaTexto.duraSalida = tiempo(at["duraSalida"], c.animaTexto.duraSalida);
             c.entrada = tiempo(w["entrada"], 0);
             c.salida = tiempo(w["salida"], 0);
             c.volumen = std::clamp(finito(w["volumen"], 1), 0.0, 4.0);
@@ -799,6 +811,51 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
         p.marca.opacidad = std::clamp(finito(v["opacidad"], 0.7), 0.0, 1.0);
     }
     return p;
+}
+
+// ---------------------------------------------------------------- Texto animado
+
+EstadoPieza estadoDePieza(const AnimacionTexto &a, int i, int total, qint64 t, qint64 duracion)
+{
+    EstadoPieza r;
+    // `falta` va de 1, fuera de lugar, a 0, en su lugar.
+    auto aplicar = [&](MovimientoTexto m, double falta, double sentido) {
+        if (falta <= 0)
+            return;
+        const double f = falta * falta;
+        switch (m) {
+        case MovimientoTexto::Ninguno: return;
+        case MovimientoTexto::Aparecer: break;
+        case MovimientoTexto::Subir: r.dy += 0.8 * f * sentido; break;
+        case MovimientoTexto::Bajar: r.dy -= 0.8 * f * sentido; break;
+        case MovimientoTexto::Lateral: r.dx += 1.2 * f * sentido; break;
+        case MovimientoTexto::Crecer: r.escala *= 1 - f; break;
+        case MovimientoTexto::Girar:
+            r.giro += 90 * f * sentido;
+            r.escala *= 1 - 0.5 * f;
+            break;
+        case MovimientoTexto::Escribir:
+            r.opacidad = 0;
+            return;
+        }
+        r.opacidad *= 1 - falta;
+    };
+    // Las piezas se mueven una tras otra, pero cada una empieza antes de que termine la anterior.
+    auto falta = [&](MovimientoTexto m, double pasado, qint64 dura, int orden) {
+        if (m == MovimientoTexto::Ninguno)
+            return 0.0;
+        const double d = double(std::clamp<qint64>(dura, 1, std::max<qint64>(1, duracion / 2)));
+        const double una = m == MovimientoTexto::Escribir ? d / total : total > 1 ? d * std::max(0.35, 1.0 / total) : d;
+        const double empieza = total > 1 ? (d - una) * orden / (total - 1) : 0;
+        const double avance = (pasado - empieza) / una;
+        return m == MovimientoTexto::Escribir ? (avance > 0 ? 0.0 : 1.0) : 1 - std::clamp(avance, 0.0, 1.0);
+    };
+    aplicar(a.entra, falta(a.entra, double(t), a.duraEntrada, i), 1);
+    // Salen en el mismo orden en que entraron; la última termina justo al final.
+    const qint64 d = std::clamp<qint64>(a.duraSalida, 1, std::max<qint64>(1, duracion / 2));
+    if (a.sale != MovimientoTexto::Ninguno && t > duracion - d)
+        aplicar(a.sale, 1 - falta(a.sale, double(t - (duracion - d)), a.duraSalida, i), -1);
+    return r;
 }
 
 // ---------------------------------------------------------------- Geometría

@@ -7,6 +7,7 @@
 #include <QImageReader>
 #include <QPainter>
 #include <QPainterPath>
+#include <QTextBoundaryFinder>
 #include <QTextLayout>
 #include <QThread>
 
@@ -241,6 +242,7 @@ struct Acomodo {
     QPainterPath letras;
     QSizeF tamano;
     double margen;
+    QList<QRectF> piezas[3]; // letras, palabras y renglones
 };
 
 Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
@@ -262,6 +264,7 @@ Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
         QPainterPath camino;
         double ancho;
         QPointF en;
+        QList<std::pair<double, double>> letras, palabras; // desde y hasta, en horizontal
     };
     QList<Renglon> renglones;
     const QString contenido = e.contenido.isEmpty() ? QStringLiteral(" ") : e.contenido;
@@ -272,8 +275,25 @@ Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
         for (QTextLine linea = tl.createLine(); linea.isValid(); linea = tl.createLine()) {
             linea.setLineWidth(ancho);
             QPainterPath c;
-            c.addText(0, 0, f, parrafo.mid(linea.textStart(), linea.textLength()).trimmed());
-            renglones.append({c, linea.naturalTextWidth(), {0, y + fm.ascent()}});
+            const QString texto = parrafo.mid(linea.textStart(), linea.textLength());
+            c.addText(0, 0, f, texto.trimmed());
+            Renglon g{c, linea.naturalTextWidth(), {0, y + fm.ascent()}, {}, {}};
+            auto cortar = [&](QTextBoundaryFinder::BoundaryType tipo, auto &lista) {
+                QTextBoundaryFinder b(tipo, texto);
+                for (qsizetype a = 0, z = b.toNextBoundary(); z >= 0; a = z, z = b.toNextBoundary()) {
+                    if (texto.mid(a, z - a).trimmed().isEmpty())
+                        continue;
+                    const double xa = linea.cursorToX(int(linea.textStart() + a)), xz = linea.cursorToX(int(linea.textStart() + z));
+                    // Un signo va con la palabra que tiene pegada.
+                    if (tipo == QTextBoundaryFinder::Word && a > 0 && !texto[a - 1].isSpace() && !lista.isEmpty())
+                        lista.last().second = std::max(xa, xz);
+                    else
+                        lista.append({std::min(xa, xz), std::max(xa, xz)});
+                }
+            };
+            cortar(QTextBoundaryFinder::Grapheme, g.letras);
+            cortar(QTextBoundaryFinder::Word, g.palabras);
+            renglones.append(g);
             mayor = std::max(mayor, linea.naturalTextWidth());
             y += fm.height();
         }
@@ -287,6 +307,25 @@ Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
     }
     r.letras.setFillRule(Qt::WindingFill);
     r.tamano = QSizeF(mayor + 2 * r.margen, y + 2 * r.margen);
+    // Entre todas las piezas de un renglón cubren todo su ancho, y entre los renglones, todo el alto.
+    for (qsizetype i = 0; i < renglones.size(); ++i) {
+        const Renglon &g = renglones[i];
+        const double x = r.margen + (mayor - g.ancho) * e.alineacion / 2;
+        const double arriba = i ? r.margen + fm.height() * double(i) : 0;
+        const double abajo = i + 1 < renglones.size() ? r.margen + fm.height() * double(i + 1) : r.tamano.height();
+        auto agregar = [&](QList<QRectF> &a, const QList<std::pair<double, double>> &cortes) {
+            for (qsizetype k = 0; k < cortes.size(); ++k) {
+                const double izq = k ? x + (cortes[k - 1].second + cortes[k].first) / 2 : 0;
+                const double der = k + 1 < cortes.size() ? x + (cortes[k].second + cortes[k + 1].first) / 2 : r.tamano.width();
+                a.append(QRectF(izq / r.tamano.width(), arriba / r.tamano.height(), (der - izq) / r.tamano.width(),
+                                (abajo - arriba) / r.tamano.height()));
+            }
+        };
+        agregar(r.piezas[0], g.letras);
+        agregar(r.piezas[1], g.palabras);
+        if (!g.letras.isEmpty())
+            agregar(r.piezas[2], {{0, g.ancho}});
+    }
     return r;
 }
 
@@ -342,6 +381,11 @@ static QImage pintar(const EstiloTexto &e, const Acomodo &a, double escala)
     }
     trazar(im, e.color, 0);
     return im;
+}
+
+QList<QRectF> piezasTexto(const EstiloTexto &e, QSizeF lienzo, PiezaTexto pieza)
+{
+    return acomodar(e, lienzo).piezas[int(pieza)];
 }
 
 QImage pintarTexto(const EstiloTexto &e, QSizeF lienzo, double escala)

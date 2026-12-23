@@ -57,6 +57,8 @@ private:
 };
 
 // Con `lineal` devuelve el formato de Textura; sin él, una imagen común para QPainter.
+// Zonas de cada letra, palabra o renglón de un título, en fracciones de su tamaño. Las lee en orden.
+QList<QRectF> piezasTexto(const EstiloTexto &e, QSizeF lienzo, PiezaTexto pieza);
 QImage leerImagen(const QString &ruta, int lado, bool lineal = true);
 // Dibuja un texto a `escala` píxeles por cada píxel de un lienzo de 1080 de alto.
 QImage pintarTexto(const EstiloTexto &e, QSizeF lienzo, double escala);

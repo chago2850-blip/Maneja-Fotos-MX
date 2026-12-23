@@ -59,7 +59,7 @@ windows)
     export CC=cl
     x264_op+=(--host=x86_64-w64-mingw32 --extra-cflags=-MD)
     ff_op+=(--toolchain=msvc --arch=x86_64 --target-os=win64 --extra-cflags=-MD)
-    ff_op+=(--enable-mediafoundation --enable-encoder=h264_mf)
+    ff_op+=(--enable-d3d11va --enable-mediafoundation --enable-encoder=h264_mf)
     nvidia=1
     ;;
 android-*)
