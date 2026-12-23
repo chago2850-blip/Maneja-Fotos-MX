@@ -3,10 +3,12 @@
 
 #include "nucleo/proyecto.h"
 
-#include <QCache>
 #include <QMutex>
+#include <QOffscreenSurface>
 #include <QQuickAsyncImageProvider>
 #include <QThreadPool>
+
+#include <memory>
 
 namespace mf {
 
@@ -20,11 +22,12 @@ public:
     QImage pintar(const QString &id, int alto);
 
 private:
-    QImage medio(const Medio &m, qint64 t);
+    struct Pintor;
 
     QMutex m_mutex;
     Proyecto m_proyecto;
-    QCache<QString, QImage> m_medios{64 * 1024}; // costo en KB
+    std::unique_ptr<QOffscreenSurface> m_superficie;
+    std::unique_ptr<Pintor> m_pintor; // solo lo toca el hilo de las miniaturas
     QThreadPool m_hilos;
 };
 

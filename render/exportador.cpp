@@ -106,8 +106,8 @@ QImage Dibujante::imagen(const Proyecto &p, qint64 t)
     return invertido ? im.flipped(Qt::Vertical) : im.copy();
 }
 
-ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, AjustesVideo ajustes, QOffscreenSurface *superficie,
-                              const std::function<bool(double)> &avance)
+static ResultadoExportacion intentar(const Proyecto &p, const QString &ruta, AjustesVideo ajustes,
+                                     QOffscreenSurface *superficie, const std::function<bool(double)> &avance)
 {
     ResultadoExportacion r;
     // En Android el destino elegido es un content://, donde FFmpeg no puede escribir directamente.
@@ -165,6 +165,21 @@ ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, AjustesVid
         if (uri)
             QFile::remove(local);
     }
+    return r;
+}
+
+ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, const AjustesVideo &ajustes,
+                              QOffscreenSurface *superficie, const std::function<bool(double)> &avance)
+{
+    ResultadoExportacion r = intentar(p, ruta, ajustes, superficie, avance);
+    if (r.bien || r.cancelada || r.codificador.isEmpty() || r.codificador == u"libx264")
+        return r;
+    // Cada fabricante trae su propio codificador; si falla a medio camino, x264 siempre está.
+    const QString aviso = r.codificador + QStringLiteral(": ") + r.error;
+    AjustesVideo seguro = ajustes;
+    seguro.preferirEquipo = false;
+    r = intentar(p, ruta, seguro, superficie, avance);
+    r.aviso = aviso;
     return r;
 }
 

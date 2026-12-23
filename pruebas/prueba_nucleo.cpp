@@ -100,9 +100,9 @@ private slots:
         QCOMPARE(tamanoBase(c, {1000, 1000}, lienzo), QSizeF(1920, 1920));
         c.encaje = Encaje::Contener;
         QCOMPARE(tamanoBase(c, {1000, 1000}, lienzo), QSizeF(1080, 1080));
-        QCOMPARE(transformar(c, 0, {1000, 1000}, lienzo).map(QPointF(0.5, 0.5)), QPointF(960, 540));
+        QCOMPARE(transformar(Diapositiva{}, c, 0, {1000, 1000}, lienzo).map(QPointF(0.5, 0.5)), QPointF(960, 540));
         c.giro.fijar(90);
-        const QPointF esquina = transformar(c, 0, {1000, 1000}, lienzo).map(QPointF(0, 0));
+        const QPointF esquina = transformar(Diapositiva{}, c, 0, {1000, 1000}, lienzo).map(QPointF(0, 0));
         QVERIFY(QLineF(esquina, QPointF(1500, 0)).length() < 1e-6); // la esquina superior izquierda pasa a la derecha
     }
 

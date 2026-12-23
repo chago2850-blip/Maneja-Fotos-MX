@@ -52,6 +52,10 @@ class Editor : public QObject {
     Q_PROPERTY(bool hayRecuperacion READ hayRecuperacion NOTIFY archivoCambio)
     Q_PROPERTY(QVariantList transiciones READ listaTransiciones CONSTANT)
     Q_PROPERTY(QVariantList movimientos READ listaMovimientos CONSTANT)
+    Q_PROPERTY(QVariantList fusiones READ listaFusiones CONSTANT)
+    Q_PROPERTY(QVariantList formas READ listaFormas CONSTANT)
+    Q_PROPERTY(QVariantList gruposPosibles READ gruposPosibles NOTIFY fichaCambio)
+    Q_PROPERTY(QVariantList mascarasPosibles READ mascarasPosibles NOTIFY fichaCambio)
     Q_PROPERTY(QStringList fuentes READ fuentes CONSTANT)
     Q_PROPERTY(bool movil READ movil CONSTANT)
 
@@ -91,6 +95,10 @@ public:
     bool hayRecuperacion() const { return m_hayRecuperacion; }
     static QVariantList listaTransiciones();
     static QVariantList listaMovimientos();
+    static QVariantList listaFusiones();
+    static QVariantList listaFormas();
+    QVariantList gruposPosibles() const;
+    QVariantList mascarasPosibles() const;
     static QStringList fuentes();
     static bool movil();
 
@@ -125,6 +133,8 @@ public:
     Q_INVOKABLE void aplicarATodas(const QString &campo);
 
     Q_INVOKABLE void agregarTexto(const QString &contenido);
+    Q_INVOKABLE void agregarColor();
+    Q_INVOKABLE void agruparCapa();
     Q_INVOKABLE void quitarCapa();
     Q_INVOKABLE void moverCapa(int de, int a);
     Q_INVOKABLE void cambiarCapa(const QString &campo, const QVariant &valor);
@@ -177,6 +187,7 @@ private:
     Capa *c();
     const Capa *c() const;
     QSizeF natural(const Capa &capa) const;
+    QString nombreDe(const Capa &capa) const;
     Capa capaDe(const Medio &m);
     static void mover(Capa &c, const QString &tipo, qint64 duracion);
     static QString rutaDe(const QUrl &u);

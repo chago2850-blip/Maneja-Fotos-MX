@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonArray>
+#include <QtMath>
 #include <QUuid>
 
 #include <algorithm>
@@ -42,8 +43,36 @@ std::optional<E> valorDe(const QString &nombre, const char *const (&nombres)[N])
 }
 
 constexpr const char *tiposMedio[] = {"imagen", "video", "audio"};
-constexpr const char *tiposCapa[] = {"imagen", "video", "texto"};
+constexpr const char *tiposCapa[] = {"imagen", "video", "texto", "color", "grupo"};
 constexpr const char *encajes[] = {"cubrir", "contener"};
+constexpr const char *fusiones[] = {"normal", "oscurecer", "multiplicar", "quemar", "aclarar", "pantalla", "sobreexponer",
+                                    "sumar", "superponer", "luz-suave", "luz-fuerte", "diferencia", "exclusion", "restar",
+                                    "tono", "saturacion", "color", "luminosidad"};
+static_assert(std::size(fusiones) == cuantasFusiones);
+constexpr const char *formas[] = {"rectangulo", "circulo", "elipse", "rombo", "hexagono", "estrella", "corazon", "flor"};
+static_assert(std::size(formas) == cuantasFormas);
+
+// Los campos que casi siempre valen lo mismo solo se guardan cuando cambian.
+void ponerSi(QJsonObject &o, const QString &clave, const QJsonValue &v, bool guardar)
+{
+    if (guardar)
+        o[clave] = v;
+    else
+        o.remove(clave);
+}
+
+void ponerAnimable(QJsonObject &o, const QString &clave, const Animable &a, double omision = 0)
+{
+    ponerSi(o, clave, a.aJson(), a != Animable(omision));
+}
+
+QColor colorDe(const QJsonValue &v, QColor omision)
+{
+    const QColor c = QColor::fromString(v.toString());
+    return c.isValid() ? c : omision;
+}
+
+double fraccion(const QJsonValue &v, double omision = 0) { return std::clamp(finito(v, omision), 0.0, 1.0); }
 
 } // namespace
 
@@ -118,6 +147,61 @@ void Diapositiva::cambiarDuracion(qint64 nueva)
     for (Capa &c : capas)
         c.cadaAnimable([&](Animable &a) { a.reescalar(duracion, nueva); });
     duracion = nueva;
+}
+
+const Capa *Diapositiva::capa(const QString &id) const
+{
+    if (!id.isEmpty())
+        for (const Capa &c : capas)
+            if (c.id == id)
+                return &c;
+    return nullptr;
+}
+
+QList<const Capa *> Diapositiva::grupos(const Capa &c) const
+{
+    QList<const Capa *> r;
+    for (const Capa *g = capa(c.grupo); g && g != &c && !r.contains(g); g = capa(g->grupo))
+        r.append(g);
+    return r;
+}
+
+bool Diapositiva::cabeEn(const Capa &c, const QString &grupo) const
+{
+    const Capa *g = capa(grupo);
+    if (!g)
+        return grupo.isEmpty();
+    if (g->id == c.id)
+        return false;
+    const auto lejanos = grupos(*g);
+    return std::none_of(lejanos.begin(), lejanos.end(), [&](const Capa *x) { return x->id == c.id; });
+}
+
+double Diapositiva::opacidad(const Capa &c, qint64 t) const
+{
+    double o = std::clamp(c.opacidad.en(t), 0.0, 1.0);
+    for (const Capa *g : grupos(c))
+        o *= std::clamp(g->opacidad.en(t), 0.0, 1.0);
+    return o;
+}
+
+double Diapositiva::escalaMaxima(const Capa &c) const
+{
+    double e = c.escala.maximo();
+    for (const Capa *g : grupos(c))
+        e *= g->escala.maximo();
+    return e;
+}
+
+bool Diapositiva::visible(const Capa &c) const
+{
+    const auto g = grupos(c);
+    return c.visible && std::all_of(g.begin(), g.end(), [](const Capa *x) { return x->visible; });
+}
+
+bool Diapositiva::esMascara(const Capa &c) const
+{
+    return std::any_of(capas.begin(), capas.end(), [&](const Capa &x) { return x.mascara == c.id && x.id != c.id; });
 }
 
 // ---------------------------------------------------------------- Proyecto
@@ -284,7 +368,40 @@ static QJsonObject aJson(const Capa &c)
     an["escala"] = c.escala.aJson();
     an["giro"] = c.giro.aJson();
     an["opacidad"] = c.opacidad.aJson();
+    ponerAnimable(an, "inclinaX", c.inclinaX);
+    ponerAnimable(an, "inclinaY", c.inclinaY);
+    ponerAnimable(an, "sesgoX", c.sesgoX);
+    ponerAnimable(an, "sesgoY", c.sesgoY);
+    ponerAnimable(an, "brillo", c.ajustes.brillo);
+    ponerAnimable(an, "contraste", c.ajustes.contraste);
+    ponerAnimable(an, "saturacion", c.ajustes.saturacion);
+    ponerAnimable(an, "temperatura", c.ajustes.temperatura);
+    ponerAnimable(an, "tinte", c.ajustes.tinte);
+    ponerAnimable(an, "desenfoque", c.ajustes.desenfoque);
+    ponerAnimable(an, "vineta", c.ajustes.vineta);
     o["animacion"] = an;
+    ponerSi(o, "fusion", nombreDe(c.fusion, fusiones), c.fusion != Fusion::Normal);
+    ponerSi(o, "grupo", c.grupo, !c.grupo.isEmpty());
+    ponerSi(o, "mascara", c.mascara, !c.mascara.isEmpty());
+    ponerSi(o, "mascaraLuz", true, c.mascaraLuz);
+    ponerSi(o, "mascaraInvertida", true, c.mascaraInvertida);
+    QJsonObject s = o["silueta"].toObject();
+    s["forma"] = nombreDe(c.silueta.forma, formas);
+    s["esquinas"] = c.silueta.esquinas;
+    s["suavizado"] = c.silueta.suavizado;
+    s["borde"] = c.silueta.borde;
+    s["colorBorde"] = c.silueta.colorBorde.name(QColor::HexArgb);
+    s["sombra"] = c.silueta.sombra;
+    s["tamanoSombra"] = c.silueta.tamanoSombra;
+    ponerSi(o, "silueta", s, c.silueta != Silueta());
+    if (c.tipo == TipoCapa::Color) {
+        QJsonObject r = o["relleno"].toObject();
+        r["tipo"] = c.relleno.tipo;
+        r["color1"] = c.relleno.color1.name(QColor::HexArgb);
+        r["color2"] = c.relleno.color2.name(QColor::HexArgb);
+        r["angulo"] = c.relleno.angulo;
+        o["relleno"] = r;
+    }
     o["recorte"] = QJsonArray{c.recorte.x(), c.recorte.y(), c.recorte.width(), c.recorte.height()};
     if (c.tipo == TipoCapa::Texto) {
         QJsonObject t = o["texto"].toObject();
@@ -297,7 +414,7 @@ static QJsonObject aJson(const Capa &c)
         t["cursiva"] = c.texto.cursiva;
         t["sombra"] = c.texto.sombra;
         o["texto"] = t;
-    } else {
+    } else if (c.tipo == TipoCapa::Imagen || c.tipo == TipoCapa::Video) {
         o["medio"] = c.medio;
     }
     if (c.tipo == TipoCapa::Video) {
@@ -432,6 +549,35 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.escala = Animable::deJson(an["escala"], 1);
             c.giro = Animable::deJson(an["giro"], 0);
             c.opacidad = Animable::deJson(an["opacidad"], 1);
+            c.inclinaX = Animable::deJson(an["inclinaX"], 0);
+            c.inclinaY = Animable::deJson(an["inclinaY"], 0);
+            c.sesgoX = Animable::deJson(an["sesgoX"], 0);
+            c.sesgoY = Animable::deJson(an["sesgoY"], 0);
+            c.ajustes.brillo = Animable::deJson(an["brillo"], 0);
+            c.ajustes.contraste = Animable::deJson(an["contraste"], 0);
+            c.ajustes.saturacion = Animable::deJson(an["saturacion"], 0);
+            c.ajustes.temperatura = Animable::deJson(an["temperatura"], 0);
+            c.ajustes.tinte = Animable::deJson(an["tinte"], 0);
+            c.ajustes.desenfoque = Animable::deJson(an["desenfoque"], 0);
+            c.ajustes.vineta = Animable::deJson(an["vineta"], 0);
+            c.fusion = valorDe<Fusion>(w["fusion"].toString(), fusiones).value_or(Fusion::Normal);
+            c.grupo = w["grupo"].toString();
+            c.mascara = w["mascara"].toString();
+            c.mascaraLuz = w["mascaraLuz"].toBool();
+            c.mascaraInvertida = w["mascaraInvertida"].toBool();
+            const QJsonValue s = w["silueta"];
+            c.silueta.forma = valorDe<Forma>(s["forma"].toString(), formas).value_or(Forma::Rectangulo);
+            c.silueta.esquinas = fraccion(s["esquinas"]);
+            c.silueta.suavizado = fraccion(s["suavizado"]);
+            c.silueta.borde = fraccion(s["borde"]);
+            c.silueta.colorBorde = colorDe(s["colorBorde"], c.silueta.colorBorde);
+            c.silueta.sombra = fraccion(s["sombra"]);
+            c.silueta.tamanoSombra = fraccion(s["tamanoSombra"], c.silueta.tamanoSombra);
+            const QJsonValue re = w["relleno"];
+            c.relleno.tipo = std::clamp(re["tipo"].toInt(), 0, 2);
+            c.relleno.color1 = colorDe(re["color1"], c.relleno.color1);
+            c.relleno.color2 = colorDe(re["color2"], c.relleno.color2);
+            c.relleno.angulo = finito(re["angulo"], c.relleno.angulo);
             const QJsonArray r = w["recorte"].toArray();
             if (r.size() == 4) {
                 const QRectF q = QRectF(finito(r[0], 0), finito(r[1], 0), finito(r[2], 1), finito(r[3], 1))
@@ -480,21 +626,45 @@ QSizeF tamanoBase(const Capa &capa, QSizeF natural, QSizeF lienzo)
 {
     if (capa.tipo == TipoCapa::Texto)
         return natural; // el texto ya se mide en píxeles del lienzo
+    if (capa.tipo == TipoCapa::Color || capa.tipo == TipoCapa::Grupo)
+        return lienzo;
     const QSizeF visible(natural.width() * capa.recorte.width(), natural.height() * capa.recorte.height());
     if (visible.isEmpty())
         return lienzo;
     return visible.scaled(lienzo, capa.encaje == Encaje::Cubrir ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
 }
 
-QTransform transformar(const Capa &capa, qint64 t, QSizeF natural, QSizeF lienzo)
+// Lleva píxeles medidos desde el centro de la capa a píxeles medidos desde el centro del lienzo.
+static QTransform movimiento(const Capa &c, qint64 t, QSizeF lienzo)
 {
-    const QSizeF base = tamanoBase(capa, natural, lienzo) * capa.escala.en(t);
     QTransform m;
-    m.translate(lienzo.width() * (0.5 + capa.x.en(t)), lienzo.height() * (0.5 + capa.y.en(t)));
-    m.rotate(capa.giro.en(t));
-    m.scale(base.width(), base.height());
-    m.translate(-0.5, -0.5);
+    m.translate(lienzo.width() * c.x.en(t), lienzo.height() * c.y.en(t));
+    m.rotate(c.giro.en(t));
+    const double e = c.escala.en(t);
+    m.scale(e, e);
+    const double ix = std::clamp(c.inclinaX.en(t), -85.0, 85.0), iy = std::clamp(c.inclinaY.en(t), -85.0, 85.0);
+    if (ix != 0 || iy != 0) {
+        // Giro sobre los ejes horizontal y vertical, visto desde una cámara a distancia fija.
+        const double a = qDegreesToRadians(iy), b = qDegreesToRadians(ix);
+        const double lejos = 1.6 * std::max(lienzo.width(), lienzo.height());
+        m = QTransform(std::cos(a), std::sin(a) * std::sin(b), std::sin(a) * std::cos(b) / lejos,
+                       0, std::cos(b), -std::sin(b) / lejos,
+                       0, 0, 1) * m;
+    }
+    const double sx = std::clamp(c.sesgoX.en(t), -80.0, 80.0), sy = std::clamp(c.sesgoY.en(t), -80.0, 80.0);
+    if (sx != 0 || sy != 0)
+        m.shear(std::tan(qDegreesToRadians(sx)), std::tan(qDegreesToRadians(sy)));
     return m;
+}
+
+QTransform transformar(const Diapositiva &d, const Capa &capa, qint64 t, QSizeF natural, QSizeF lienzo)
+{
+    const QSizeF base = tamanoBase(capa, natural, lienzo);
+    QTransform m = QTransform::fromTranslate(-0.5, -0.5) * QTransform::fromScale(base.width(), base.height())
+                   * movimiento(capa, t, lienzo);
+    for (const Capa *g : d.grupos(capa))
+        m = m * movimiento(*g, t, lienzo);
+    return m * QTransform::fromTranslate(lienzo.width() / 2, lienzo.height() / 2);
 }
 
 } // namespace mf

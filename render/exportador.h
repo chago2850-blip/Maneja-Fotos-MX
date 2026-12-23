@@ -38,11 +38,12 @@ struct ResultadoExportacion {
     bool bien = false;
     bool cancelada = false;
     QString error, motor, codificador;
+    QString aviso; // por qué no sirvió el codificador del equipo, si hubo que usar x264
     qint64 cuadros = 0;
 };
 
 // Hace la exportación completa en el hilo que la llama.
-ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, AjustesVideo ajustes, QOffscreenSurface *superficie,
+ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, const AjustesVideo &ajustes, QOffscreenSurface *superficie,
                               const std::function<bool(double)> &avance);
 
 class HiloExportacion : public QThread {

@@ -193,13 +193,11 @@ void Editor::refrescar()
     filas.clear();
     if (m_actual >= 0) {
         for (const Capa &k : m_p.diapositivas[m_actual].capas) {
-            const char *tipos[] = {"imagen", "video", "texto"};
-            QString nombre = k.nombre;
-            if (k.tipo == TipoCapa::Texto)
-                nombre = k.texto.contenido.simplified();
-            else if (const Medio *m = m_p.medio(k.medio); m && nombre.isEmpty())
-                nombre = QFileInfo(m->ruta).completeBaseName();
-            filas.append({k.id, {{"nombre", nombre}, {"tipo", QLatin1String(tipos[int(k.tipo)])}, {"visible", k.visible},
+            const char *tipos[] = {"imagen", "video", "texto", "color", "grupo"};
+            const Diapositiva &esta = m_p.diapositivas[m_actual];
+            filas.append({k.id, {{"nombre", nombreDe(k)}, {"tipo", QLatin1String(tipos[int(k.tipo)])}, {"visible", k.visible},
+                                 {"nivel", int(esta.grupos(k).size())},
+                                 {"mascara", esta.esMascara(k)},
                                  {"falta", m_idsPerdidos.contains(k.medio)}}});
         }
     }
@@ -688,8 +686,13 @@ void Editor::duplicarDiapositiva()
     tocar();
     Diapositiva n = *d();
     n.id = nuevoId();
+    QHash<QString, QString> ids;
     for (Capa &k : n.capas)
-        k.id = nuevoId();
+        k.id = *ids.insert(k.id, nuevoId());
+    for (Capa &k : n.capas) {
+        k.grupo = ids.value(k.grupo);
+        k.mascara = ids.value(k.mascara);
+    }
     m_p.diapositivas.insert(++m_actual, n);
     m_editando = true;
     m_posicion = m_p.inicio(m_actual) + m_p.solape(m_actual);
@@ -726,6 +729,8 @@ QSizeF Editor::natural(const Capa &k) const
 {
     if (k.tipo == TipoCapa::Texto)
         return Almacen::medirTexto(k.texto, m_p.lienzo);
+    if (k.tipo == TipoCapa::Color || k.tipo == TipoCapa::Grupo)
+        return m_p.lienzo;
     const Medio *m = m_p.medio(k.medio);
     return m ? QSizeF(m->tamano) : QSizeF();
 }
@@ -738,7 +743,35 @@ QVariantMap Editor::capa() const
     auto v = [this](const Animable &a) { return m_estado ? a.final() : a.inicial(); };
     const bool animada = k->x.animado() || k->y.animado() || k->escala.animado() || k->giro.animado() || k->opacidad.animado();
     const Medio *m = m_p.medio(k->medio);
+    const Ajustes &aj = k->ajustes;
     return {{"tipo", int(k->tipo)},
+            {"inclinaX", v(k->inclinaX)},
+            {"inclinaY", v(k->inclinaY)},
+            {"sesgoX", v(k->sesgoX)},
+            {"sesgoY", v(k->sesgoY)},
+            {"brillo", v(aj.brillo)},
+            {"contraste", v(aj.contraste)},
+            {"saturacion", v(aj.saturacion)},
+            {"temperatura", v(aj.temperatura)},
+            {"tinte", v(aj.tinte)},
+            {"desenfoque", v(aj.desenfoque)},
+            {"vineta", v(aj.vineta)},
+            {"fusion", int(k->fusion)},
+            {"grupo", k->grupo},
+            {"mascara", k->mascara},
+            {"mascaraLuz", k->mascaraLuz},
+            {"mascaraInvertida", k->mascaraInvertida},
+            {"forma", int(k->silueta.forma)},
+            {"esquinas", k->silueta.esquinas},
+            {"suavizado", k->silueta.suavizado},
+            {"borde", k->silueta.borde},
+            {"colorBorde", k->silueta.colorBorde},
+            {"sombraCapa", k->silueta.sombra},
+            {"tamanoSombra", k->silueta.tamanoSombra},
+            {"relleno", k->relleno.tipo},
+            {"color1", k->relleno.color1},
+            {"color2", k->relleno.color2},
+            {"angulo", k->relleno.angulo},
             {"x", v(k->x)},
             {"y", v(k->y)},
             {"escala", v(k->escala)},
@@ -788,6 +821,37 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     else if (campo == u"escala") poner(k->escala, std::max(0.01, n));
     else if (campo == u"giro") poner(k->giro, n);
     else if (campo == u"opacidad") poner(k->opacidad, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"inclinaX") poner(k->inclinaX, std::clamp(n, -85.0, 85.0));
+    else if (campo == u"inclinaY") poner(k->inclinaY, std::clamp(n, -85.0, 85.0));
+    else if (campo == u"sesgoX") poner(k->sesgoX, std::clamp(n, -80.0, 80.0));
+    else if (campo == u"sesgoY") poner(k->sesgoY, std::clamp(n, -80.0, 80.0));
+    else if (campo == u"brillo") poner(k->ajustes.brillo, std::clamp(n, -1.0, 1.0));
+    else if (campo == u"contraste") poner(k->ajustes.contraste, std::clamp(n, -1.0, 1.0));
+    else if (campo == u"saturacion") poner(k->ajustes.saturacion, std::clamp(n, -1.0, 1.0));
+    else if (campo == u"temperatura") poner(k->ajustes.temperatura, std::clamp(n, -1.0, 1.0));
+    else if (campo == u"tinte") poner(k->ajustes.tinte, std::clamp(n, -1.0, 1.0));
+    else if (campo == u"desenfoque") poner(k->ajustes.desenfoque, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"vineta") poner(k->ajustes.vineta, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"sinAjustes") k->ajustes = {};
+    else if (campo == u"fusion") k->fusion = Fusion(std::clamp(valor.toInt(), 0, cuantasFusiones - 1));
+    else if (campo == u"forma") k->silueta.forma = Forma(std::clamp(valor.toInt(), 0, cuantasFormas - 1));
+    else if (campo == u"esquinas") k->silueta.esquinas = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"suavizado") k->silueta.suavizado = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"borde") k->silueta.borde = std::clamp(n, 0.0, 0.5);
+    else if (campo == u"colorBorde") k->silueta.colorBorde = valor.value<QColor>();
+    else if (campo == u"sombraCapa") k->silueta.sombra = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"tamanoSombra") k->silueta.tamanoSombra = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"relleno") k->relleno.tipo = std::clamp(valor.toInt(), 0, 2);
+    else if (campo == u"color1") k->relleno.color1 = valor.value<QColor>();
+    else if (campo == u"color2") k->relleno.color2 = valor.value<QColor>();
+    else if (campo == u"angulo") k->relleno.angulo = n;
+    else if (campo == u"mascara") k->mascara = valor.toString();
+    else if (campo == u"mascaraLuz") k->mascaraLuz = valor.toBool();
+    else if (campo == u"mascaraInvertida") k->mascaraInvertida = valor.toBool();
+    else if (campo == u"grupo") {
+        if (d()->cabeEn(*k, valor.toString()))
+            k->grupo = valor.toString();
+    }
     else if (campo == u"animada") {
         const qint64 dura = d()->duracion;
         k->cadaAnimable([&](Animable &a) {
@@ -867,11 +931,98 @@ void Editor::agregarTexto(const QString &contenido)
     cambiado();
 }
 
+void Editor::agregarColor()
+{
+    if (!d())
+        agregarDiapositiva();
+    tocar();
+    Capa k;
+    k.id = nuevoId();
+    k.nombre = tr("Color");
+    k.tipo = TipoCapa::Color;
+    k.escala.fijar(0.5);
+    d()->capas.append(k);
+    m_capa = int(d()->capas.size()) - 1;
+    m_editando = true;
+    cambiado();
+}
+
+void Editor::agruparCapa()
+{
+    if (!c())
+        return;
+    tocar();
+    // El grupo nuevo ocupa el lugar de la capa y la contiene.
+    Capa g;
+    g.id = nuevoId();
+    g.nombre = tr("Grupo");
+    g.tipo = TipoCapa::Grupo;
+    g.grupo = c()->grupo;
+    c()->grupo = g.id;
+    d()->capas.insert(m_capa + 1, g);
+    ++m_capa;
+    m_editando = true;
+    cambiado();
+}
+
+QVariantList Editor::gruposPosibles() const
+{
+    QVariantList r{QVariantMap{{"id", QString()}, {"nombre", tr("Ninguno")}}};
+    const Capa *k = c();
+    if (!k)
+        return r;
+    const Diapositiva &x = m_p.diapositivas[m_actual];
+    for (const Capa &g : x.capas)
+        if (g.tipo == TipoCapa::Grupo && x.cabeEn(*k, g.id))
+            r.append(QVariantMap{{"id", g.id}, {"nombre", nombreDe(g)}});
+    return r;
+}
+
+QVariantList Editor::mascarasPosibles() const
+{
+    QVariantList r{QVariantMap{{"id", QString()}, {"nombre", tr("Ninguna")}}};
+    const Capa *k = c();
+    if (!k)
+        return r;
+    for (const Capa &g : m_p.diapositivas[m_actual].capas)
+        if (g.tipo != TipoCapa::Grupo && g.id != k->id && g.mascara != k->id)
+            r.append(QVariantMap{{"id", g.id}, {"nombre", nombreDe(g)}});
+    return r;
+}
+
+QString Editor::nombreDe(const Capa &k) const
+{
+    if (k.tipo == TipoCapa::Texto)
+        return k.texto.contenido.simplified();
+    const Medio *m = m_p.medio(k.medio);
+    return m && k.nombre.isEmpty() ? QFileInfo(m->ruta).completeBaseName() : k.nombre;
+}
+
+QVariantList Editor::listaFusiones()
+{
+    return {tr("Normal"), tr("Oscurecer"), tr("Multiplicar"), tr("Quemar color"), tr("Aclarar"), tr("Pantalla"),
+            tr("Sobreexponer"), tr("Sumar"), tr("Superponer"), tr("Luz suave"), tr("Luz fuerte"), tr("Diferencia"),
+            tr("Exclusión"), tr("Restar"), tr("Tono"), tr("Saturación"), tr("Color"), tr("Luminosidad")};
+}
+
+QVariantList Editor::listaFormas()
+{
+    return {tr("Rectángulo"), tr("Círculo"), tr("Elipse"), tr("Rombo"), tr("Hexágono"), tr("Estrella"), tr("Corazón"), tr("Flor")};
+}
+
 void Editor::quitarCapa()
 {
     if (!c())
         return;
     tocar();
+    // Lo que estaba en un grupo pasa al grupo de afuera.
+    const QString id = c()->id, afuera = c()->grupo;
+    for (Capa &k : d()->capas) {
+        if (k.grupo == id)
+            k.grupo = afuera;
+        if (k.mascara == id)
+            k.mascara.clear();
+    }
     d()->capas.removeAt(m_capa);
     m_capa = std::min(m_capa, int(d()->capas.size()) - 1);
     cambiado();
@@ -892,7 +1043,8 @@ void Editor::moverCapa(int de, int a)
 void Editor::mover(Capa &k, const QString &tipo, qint64 dura)
 {
     const double e = k.escala.inicial(), x = k.x.inicial(), y = k.y.inicial(), g = k.giro.inicial();
-    k.cadaAnimable([](Animable &a) { a.fijar(a.inicial()); });
+    for (Animable *a : {&k.x, &k.y, &k.escala, &k.giro, &k.opacidad})
+        a->fijar(a->inicial());
     k.opacidad.fijar(std::max(k.opacidad.inicial(), tipo == u"aparecer" ? 1.0 : 0.0));
     if (k.opacidad.inicial() <= 0)
         k.opacidad.fijar(1);
@@ -951,7 +1103,7 @@ QVariantList Editor::contorno(int i) const
     const QSizeF n = natural(x.capas[i]);
     if (n.isEmpty())
         return {};
-    const QTransform t = transformar(x.capas[i], m_estado ? x.duracion - 1 : 0, n, m_p.lienzo);
+    const QTransform t = transformar(x, x.capas[i], m_estado ? x.duracion - 1 : 0, n, m_p.lienzo);
     QVariantList r;
     for (const QPointF &p : {QPointF(0, 0), QPointF(1, 0), QPointF(1, 1), QPointF(0, 1)}) {
         const QPointF q = t.map(p);

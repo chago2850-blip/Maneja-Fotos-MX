@@ -7,6 +7,7 @@ layout(std140, binding = 0) uniform U {
     mat4 matriz;
     vec4 zona;  // x: proporción ancho/alto, y: 1 si las texturas están de cabeza
     vec4 datos; // x: avance 0..1, y: tipo
+    vec4 medida;
 };
 layout(binding = 1) uniform sampler2D ta;
 layout(binding = 2) uniform sampler2D tb;

@@ -69,7 +69,7 @@ struct Medio {
     bool operator==(const Medio &) const = default;
 };
 
-enum class TipoCapa { Imagen, Video, Texto };
+enum class TipoCapa { Imagen, Video, Texto, Color, Grupo };
 enum class Encaje { Cubrir, Contener };
 
 struct EstiloTexto {
@@ -84,6 +84,48 @@ struct EstiloTexto {
     bool operator==(const EstiloTexto &) const = default;
 };
 
+// El orden coincide con el del sombreador de fusión.
+enum class Fusion {
+    Normal, Oscurecer, Multiplicar, Quemar, Aclarar, Pantalla, Sobreexponer, Sumar, Superponer, LuzSuave,
+    LuzFuerte, Diferencia, Exclusion, Restar, Tono, Saturacion, Color, Luminosidad
+};
+constexpr int cuantasFusiones = 18;
+
+// Silueta de la capa; el orden coincide con el del sombreador.
+enum class Forma { Rectangulo, Circulo, Elipse, Rombo, Hexagono, Estrella, Corazon, Flor };
+constexpr int cuantasFormas = 8;
+
+struct Ajustes {
+    // De -1 a 1; cero no cambia nada.
+    Animable brillo, contraste, saturacion, temperatura, tinte;
+    // De 0 a 1.
+    Animable desenfoque, vineta;
+    template<typename F> void cadaAnimable(F f)
+    {
+        f(brillo); f(contraste); f(saturacion); f(temperatura); f(tinte); f(desenfoque); f(vineta);
+    }
+    bool operator==(const Ajustes &) const = default;
+};
+
+struct Silueta {
+    Forma forma = Forma::Rectangulo;
+    double esquinas = 0;  // 0 a 1, solo en el rectángulo
+    double suavizado = 0; // 0 a 1, orilla difusa
+    double borde = 0;     // fracción de la altura del lienzo
+    QColor colorBorde = Qt::white;
+    double sombra = 0;         // opacidad
+    double tamanoSombra = 0.3; // 0 a 1
+    bool operator==(const Silueta &) const = default;
+};
+
+struct Relleno {
+    int tipo = 0; // 0 liso, 1 degradado lineal, 2 degradado radial
+    QColor color1{0xD8, 0x1E, 0x72};
+    QColor color2{0xFF, 0xC9, 0x3C};
+    double angulo = 90; // grados; 90 va de arriba hacia abajo
+    bool operator==(const Relleno &) const = default;
+};
+
 struct Capa {
     QString id;
     QString nombre;
@@ -96,7 +138,17 @@ struct Capa {
     Animable escala = 1.0;
     Animable giro; // grados, en el sentido de las manecillas del reloj
     Animable opacidad = 1.0;
+    // Inclinación en perspectiva y sesgado, en grados.
+    Animable inclinaX, inclinaY, sesgoX, sesgoY;
     QRectF recorte{0, 0, 1, 1}; // zona visible del medio, en fracciones
+    Fusion fusion = Fusion::Normal;
+    Ajustes ajustes;
+    Silueta silueta;
+    Relleno relleno; // solo capas de color
+    QString grupo;   // capa que la mueve, la escala y la gira; vacío si va suelta
+    QString mascara; // capa que decide qué parte se ve; esa capa ya no se dibuja sola
+    bool mascaraLuz = false;       // usa la claridad de la máscara en vez de su transparencia
+    bool mascaraInvertida = false;
     EstiloTexto texto;
     // Solo video
     qint64 entrada = 0;
@@ -105,7 +157,11 @@ struct Capa {
     bool silencio = false;
     QJsonObject extra;
 
-    template<typename F> void cadaAnimable(F f) { f(x); f(y); f(escala); f(giro); f(opacidad); }
+    template<typename F> void cadaAnimable(F f) 
+    {
+        f(x); f(y); f(escala); f(giro); f(opacidad); f(inclinaX); f(inclinaY); f(sesgoX); f(sesgoY);
+        ajustes.cadaAnimable(f);
+    }
     bool operator==(const Capa &) const = default;
 };
 
@@ -126,6 +182,15 @@ struct Diapositiva {
     QJsonObject extra;
 
     void cambiarDuracion(qint64 nueva);
+    const Capa *capa(const QString &id) const;
+    // Los grupos que contienen a la capa, del más cercano al más lejano.
+    QList<const Capa *> grupos(const Capa &c) const;
+    // Falso si meter una capa en ese grupo formaría un círculo.
+    bool cabeEn(const Capa &c, const QString &grupo) const;
+    double opacidad(const Capa &c, qint64 t) const;
+    double escalaMaxima(const Capa &c) const;
+    bool visible(const Capa &c) const;
+    bool esMascara(const Capa &c) const;
     bool operator==(const Diapositiva &) const = default;
 };
 
@@ -190,7 +255,7 @@ QString nuevoId();
 
 // Geometría compartida por la vista previa, la exportación, las miniaturas y los controles en pantalla.
 // Lleva el cuadrado unitario (0..1, origen arriba a la izquierda) a píxeles del lienzo.
-QTransform transformar(const Capa &capa, qint64 t, QSizeF natural, QSizeF lienzo);
+QTransform transformar(const Diapositiva &d, const Capa &capa, qint64 t, QSizeF natural, QSizeF lienzo);
 // Tamaño de la capa en píxeles del lienzo con escala 1.
 QSizeF tamanoBase(const Capa &capa, QSizeF natural, QSizeF lienzo);
 

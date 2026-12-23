@@ -3,6 +3,8 @@
 #include "ff.h"
 #include "lectores.h"
 
+#include <chrono>
+#include <thread>
 #include <QFile>
 
 #include <algorithm>
@@ -70,18 +72,37 @@ struct Codificador::Interno {
         return r >= 0;
     }
 
-    void enviar(AVCodecContext *c, AVStream *s, AVFrame *cuadro)
+    // Escribe los paquetes que ya estén listos. Devuelve verdadero cuando el codificador terminó.
+    bool recibir(AVCodecContext *c, AVStream *s)
     {
-        revisar(avcodec_send_frame(c, cuadro), "No se pudo codificar");
         while (true) {
             const int r = avcodec_receive_packet(c, paquete.get());
             if (r == AVERROR(EAGAIN) || r == AVERROR_EOF)
-                return;
+                return r == AVERROR_EOF;
             revisar(r, "No se pudo codificar");
             av_packet_rescale_ts(paquete.get(), c->time_base, s->time_base);
             paquete->stream_index = s->index;
             revisar(av_interleaved_write_frame(f, paquete.get()), "No se pudo escribir el video");
         }
+    }
+
+    // El codificador del teléfono trabaja por su cuenta y puede pedir que se espere, al recibir y al terminar.
+    void enviar(AVCodecContext *c, AVStream *s, AVFrame *cuadro)
+    {
+        const auto limite = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        auto esperar = [&] {
+            if (std::chrono::steady_clock::now() > limite)
+                throw Error("El codificador dejó de responder");
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        };
+        int r;
+        while ((r = avcodec_send_frame(c, cuadro)) == AVERROR(EAGAIN)) {
+            recibir(c, s);
+            esperar();
+        }
+        revisar(r, "No se pudo codificar");
+        while (!recibir(c, s) && !cuadro)
+            esperar();
     }
 
     void cuadroAudio(const float *estereo, int n)

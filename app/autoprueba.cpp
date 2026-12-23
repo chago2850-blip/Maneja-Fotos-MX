@@ -89,6 +89,112 @@ double diferencia(const QImage &a, const QImage &b)
     return s / double(n) / 3;
 }
 
+// Cada efecto por separado, sobre una diapositiva con la foto roja de esquina blanca.
+void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
+{
+    auto pintar = [&](const char *nombre, auto cambiar) {
+        Proyecto p = base;
+        Diapositiva d;
+        d.id = nuevoId();
+        d.fondo = QColor(128, 128, 128);
+        Capa foto;
+        foto.id = QStringLiteral("foto");
+        foto.medio = p.medios[0].id;
+        d.capas = {foto};
+        cambiar(d);
+        p.diapositivas = {d};
+        const QImage im = dib.imagen(p, 0);
+        im.save(dir.filePath(QStringLiteral("efecto-%1.png").arg(QLatin1String(nombre))));
+        return im;
+    };
+    auto comparar = [&](const QString &nombre, const QImage &im, std::initializer_list<std::pair<QPoint, QColor>> puntos) {
+        bool bien = true;
+        QString vistos;
+        for (const auto &[donde, color] : puntos) {
+            const QColor c = im.pixelColor(donde);
+            bien &= parecido(c, color, 6);
+            vistos += u' ' + ver(c);
+        }
+        comprobar(bien, QStringLiteral("efecto %1:%2").arg(nombre, vistos));
+    };
+    const QColor rojo(200, 40, 40), blanco(250, 250, 250), gris(128, 128, 128);
+    const QPoint centro(320, 180), esquina(4, 4), lejos(600, 340);
+
+    auto capaColor = [](QColor c) {
+        Capa k;
+        k.id = QStringLiteral("color");
+        k.tipo = TipoCapa::Color;
+        k.relleno.color1 = c;
+        return k;
+    };
+    comparar(QStringLiteral("color"), pintar("color", [&](Diapositiva &d) { d.capas = {capaColor(QColor(30, 90, 200))}; }),
+             {{centro, QColor(30, 90, 200)}});
+    comparar(QStringLiteral("blanco y negro"), pintar("gris", [](Diapositiva &d) { d.capas[0].ajustes.saturacion = -1.0; }),
+             {{centro, QColor(105, 105, 105)}, {esquina, blanco}});
+    comparar(QStringLiteral("forma con borde"), pintar("forma", [](Diapositiva &d) {
+                 d.capas[0].silueta.forma = Forma::Circulo;
+                 d.capas[0].silueta.borde = 0.05;
+                 d.capas[0].silueta.colorBorde = QColor(0, 0, 255);
+             }),
+             {{centro, rojo}, {esquina, gris}, {QPoint(320, 8), QColor(0, 0, 255)}});
+    {
+        const QImage im = pintar("desenfoque", [](Diapositiva &d) { d.capas[0].ajustes.desenfoque = 1.0; });
+        // La orilla entre el blanco y el rojo se vuelve gradual; lejos de ella no cambia nada.
+        const int cerca = im.pixelColor(160, 40).green();
+        comprobar(cerca > 90 && cerca < 235 && parecido(im.pixelColor(lejos), rojo, 6),
+                  QStringLiteral("efecto desenfoque: %1 %2").arg(cerca).arg(ver(im.pixelColor(lejos))));
+    }
+    comparar(QStringLiteral("multiplicar"), pintar("multiplicar", [&](Diapositiva &d) {
+                 d.capas.append(capaColor(QColor(128, 255, 0)));
+                 d.capas[1].fusion = Fusion::Multiplicar;
+             }),
+             {{centro, QColor(100, 40, 0)}, {esquina, QColor(125, 250, 0)}});
+    comparar(QStringLiteral("diferencia"), pintar("diferencia", [&](Diapositiva &d) {
+                 d.capas.append(capaColor(Qt::white));
+                 d.capas[1].fusion = Fusion::Diferencia;
+             }),
+             {{centro, QColor(55, 215, 215)}});
+    comparar(QStringLiteral("máscara"), pintar("mascara", [&](Diapositiva &d) {
+                 d.capas.append(capaColor(Qt::white));
+                 d.capas[1].silueta.forma = Forma::Estrella;
+                 d.capas[0].mascara = d.capas[1].id;
+             }),
+             {{centro, rojo}, {esquina, gris}, {lejos, gris}});
+    comparar(QStringLiteral("máscara invertida"), pintar("mascara-invertida", [&](Diapositiva &d) {
+                 d.capas.append(capaColor(Qt::white));
+                 d.capas[1].silueta.forma = Forma::Corazon;
+                 d.capas[0].mascara = d.capas[1].id;
+                 d.capas[0].mascaraInvertida = true;
+             }),
+             {{centro, gris}, {esquina, blanco}, {lejos, rojo}});
+    comparar(QStringLiteral("grupo"), pintar("grupo", [](Diapositiva &d) {
+                 Capa g;
+                 g.id = QStringLiteral("grupo");
+                 g.tipo = TipoCapa::Grupo;
+                 g.escala = 0.5;
+                 g.x = 0.25;
+                 d.capas[0].grupo = g.id;
+                 d.capas.append(g);
+             }),
+             {{QPoint(300, 180), gris}, {QPoint(480, 180), rojo}, {QPoint(330, 96), blanco}, {QPoint(480, 60), gris}});
+    {
+        const QImage im = pintar("inclinacion", [](Diapositiva &d) {
+            d.capas[0].escala = 0.6;
+            d.capas[0].inclinaY = 60.0;
+            d.capas[0].silueta.sombra = 0.8;
+        });
+        auto alto = [&](int x) {
+            int n = 0;
+            for (int y = 0; y < 360; ++y)
+                n += !parecido(im.pixelColor(x, y), gris, 12) && im.pixelColor(x, y).red() > 130;
+            return n;
+        };
+        const int izquierda = alto(250), derecha = alto(390);
+        comprobar(std::abs(izquierda - derecha) > 15 && parecido(im.pixelColor(centro), rojo, 6),
+                  QStringLiteral("efecto inclinación 3D: %1 / %2").arg(izquierda).arg(derecha));
+    }
+}
+
 } // namespace
 
 int autoprueba(const QString &carpeta)
@@ -196,6 +302,7 @@ int autoprueba(const QString &carpeta)
             comprobar(x > 3 && y > 3, QStringLiteral("transición %1: %2 / %3").arg(p.diapositivas[i].transicion.tipo).arg(x, 0, 'f', 1).arg(y, 0, 'f', 1));
             medio.save(dir.filePath(QStringLiteral("transicion-%1.png").arg(p.diapositivas[i].transicion.tipo)));
         }
+        probarEfectos(dib, p, dir);
     } catch (const std::exception &e) {
         comprobar(false, QString::fromUtf8(e.what()));
     }
@@ -212,7 +319,8 @@ int autoprueba(const QString &carpeta)
         reloj.start();
         const QString mp4 = dir.filePath(equipo ? "pase-equipo.mp4" : "pase.mp4");
         const auto r = exportar(*abierto, mp4, a, superficie.get(), [](double) { return true; });
-        comprobar(r.bien, QStringLiteral("exportar el pase con %1: %2 cuadros en %3 ms %4").arg(r.codificador).arg(r.cuadros).arg(reloj.elapsed()).arg(r.error));
+        comprobar(r.bien && r.aviso.isEmpty(), QStringLiteral("exportar el pase con %1: %2 cuadros en %3 ms %4 %5")
+                                                    .arg(r.codificador).arg(r.cuadros).arg(reloj.elapsed()).arg(r.error, r.aviso));
         if (!r.bien)
             continue;
         const auto m = analizarMedio(mp4, &error);

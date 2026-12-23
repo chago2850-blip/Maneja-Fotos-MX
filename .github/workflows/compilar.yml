@@ -120,7 +120,7 @@ jobs:
         shell: bash
         run: |
           export PATH="/c/Qt/$QT/msvc2022_64/bin:$PATH"
-          ctest --test-dir build -C Release --output-on-failure
+          ctest --test-dir build -C Release --output-on-failure || { cat build/editor.txt; exit 1; }
       - name: Paquetes
         if: ${{ !cancelled() }}
         shell: pwsh

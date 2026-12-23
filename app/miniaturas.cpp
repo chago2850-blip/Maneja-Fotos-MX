@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "miniaturas.h"
-#include "medios/ff.h"
-#include "medios/lectores.h"
-#include "render/almacen.h"
+#include "render/exportador.h"
 
-#include <QPainter>
+#include <cmath>
 
 namespace mf {
 
 namespace {
-constexpr int ladoMedio = 480;
-
 class Respuesta : public QQuickImageResponse {
 public:
     QQuickTextureFactory *textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(m_imagen); }
@@ -25,11 +21,24 @@ private:
 };
 } // namespace
 
-Miniaturas::Miniaturas() { m_hilos.setMaxThreadCount(2); }
+// Las miniaturas salen del mismo motor que el video, así que muestran todos los efectos.
+struct Miniaturas::Pintor {
+    Almacen almacen;
+    std::unique_ptr<Dibujante> dibujante;
+    QSize tamano;
+};
+
+Miniaturas::Miniaturas() : m_superficie(superficieOculta())
+{
+    // El motor gráfico pertenece al hilo que lo creó: uno solo, que no caduca.
+    m_hilos.setMaxThreadCount(1);
+    m_hilos.setExpiryTimeout(-1);
+}
 
 Miniaturas::~Miniaturas()
 {
     m_hilos.clear();
+    m_hilos.start([this] { m_pintor.reset(); });
     m_hilos.waitForDone();
 }
 
@@ -48,70 +57,33 @@ QQuickImageResponse *Miniaturas::requestImageResponse(const QString &id, const Q
     return r;
 }
 
-QImage Miniaturas::medio(const Medio &m, qint64 t)
-{
-    const QString clave = m.ruta + u'@' + QString::number(t);
-    {
-        QMutexLocker l(&m_mutex);
-        if (const QImage *im = m_medios.object(clave))
-            return *im;
-    }
-    QImage im;
-    if (m.tipo == TipoMedio::Imagen) {
-        im = leerImagen(m.ruta, ladoMedio, false);
-    } else {
-        try {
-            bool cambio;
-            im = LectorVideo(m.ruta).en(t, {ladoMedio, ladoMedio}, &cambio);
-        } catch (const ff::Error &) {
-            return {};
-        }
-    }
-    QMutexLocker l(&m_mutex);
-    m_medios.insert(clave, new QImage(im), std::max<qsizetype>(1, im.sizeInBytes() / 1024));
-    return im;
-}
-
 QImage Miniaturas::pintar(const QString &id, int alto)
 {
     m_mutex.lock();
-    const Proyecto p = m_proyecto;
+    Proyecto p = m_proyecto;
     m_mutex.unlock();
-    const QSizeF lienzo(double(p.lienzo.width()) * alto / p.lienzo.height(), alto);
-    QImage r(lienzo.toSize().expandedTo({1, 1}), QImage::Format_ARGB32_Premultiplied);
-    r.fill(Qt::black);
-    for (const Diapositiva &d : p.diapositivas) {
-        if (d.id != id)
-            continue;
-        r.fill(d.fondo);
-        QPainter q(&r);
-        q.setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing);
-        const qint64 t = d.duracion / 2;
-        for (const Capa &c : d.capas) {
-            if (!c.visible)
-                continue;
-            QImage im;
-            QSizeF natural;
-            if (c.tipo == TipoCapa::Texto) {
-                if (c.texto.contenido.isEmpty())
-                    continue;
-                im = pintarTexto(c.texto, lienzo, alto / 1080.0);
-                natural = Almacen::medirTexto(c.texto, lienzo);
-            } else if (const Medio *m = p.medio(c.medio)) {
-                im = medio(*m, c.tipo == TipoCapa::Video ? c.entrada + std::min(t, m->duracion / 2) : 0);
-                natural = m->tamano;
-            }
-            if (im.isNull())
-                continue;
-            const QRectF z = c.tipo == TipoCapa::Texto ? QRectF(0, 0, 1, 1) : c.recorte;
-            q.setOpacity(std::clamp(c.opacidad.en(t), 0.0, 1.0));
-            q.setTransform(transformar(c, t, natural, lienzo));
-            q.drawImage(QRectF(0, 0, 1, 1), im,
-                        QRectF(z.x() * im.width(), z.y() * im.height(), z.width() * im.width(), z.height() * im.height()));
+    const QSize tamano(std::max(1, int(std::lround(double(p.lienzo.width()) * alto / p.lienzo.height()))), alto);
+    QImage vacia(tamano, QImage::Format_RGB32);
+    vacia.fill(Qt::black);
+    const auto d = std::find_if(p.diapositivas.cbegin(), p.diapositivas.cend(), [&](auto &x) { return x.id == id; });
+    if (d == p.diapositivas.cend())
+        return vacia;
+    vacia.fill(d->fondo);
+    p.diapositivas = {Diapositiva(*d)};
+    try {
+        if (!m_pintor || m_pintor->tamano != tamano) {
+            m_pintor.reset();
+            auto nuevo = std::make_unique<Pintor>();
+            nuevo->tamano = tamano;
+            nuevo->dibujante = std::make_unique<Dibujante>(m_superficie.get(), &nuevo->almacen, tamano);
+            m_pintor = std::move(nuevo);
         }
-        break;
+        return m_pintor->dibujante->imagen(p, p.duracion() / 2);
+    } catch (const std::exception &e) {
+        qWarning("Miniatura: %s", e.what());
+        m_pintor.reset();
+        return vacia;
     }
-    return r;
 }
 
 } // namespace mf

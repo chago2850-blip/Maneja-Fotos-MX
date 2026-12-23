@@ -5,6 +5,7 @@
 
 #include <rhi/qrhi.h>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -46,15 +47,36 @@ private:
         QRhiShaderResourceBindings *enlaces;
         quint32 desplazamiento;
     };
+    // Una capa por dibujar. Con máscara o modo de fusión pasa antes por un lienzo aparte.
+    struct Paso {
+        std::vector<Dibujo> capa, mascara;
+        bool aparte = false;
+        quint32 fusion = 0;
+    };
+    // El mismo bloque para todos los sombreadores; cada uno lee solo el principio que necesita.
     struct Datos {
         float matriz[16];
         float zona[4];
         float datos[4];
+        float medida[4];
+        float tono[4];
+        float efecto[4];
+        float forma[4];
+        float borde[4];
+        float color1[4];
+        float color2[4];
+        float relleno[4];
+        float textura[4];
     };
 
     void preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino);
-    std::vector<Dibujo> capas(QRhiResourceUpdateBatch *u, const Proyecto &p, int i, qint64 t, QSizeF lienzo);
+    std::vector<Paso> capas(QRhiResourceUpdateBatch *u, const Proyecto &p, int i, qint64 t, QSizeF lienzo);
+    std::vector<Dibujo> capa(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, const Capa &c, qint64 t,
+                             QSizeF lienzo);
+    void crearLienzo(int i, QSize tamano);
+    QRhiShaderResourceBindings *enlazar(std::initializer_list<int> lienzos);
     Subida *subir(QRhiResourceUpdateBatch *u, const QString &clave, const Textura &t);
+    Datos pantallaCompleta() const;
     quint32 escribir(const Datos &d);
     void depurar();
 
@@ -69,12 +91,13 @@ private:
     std::unique_ptr<QRhiSampler> m_muestreo, m_directo;
     struct Lienzo {
         std::unique_ptr<QRhiTexture> textura;
-        std::unique_ptr<QRhiTextureRenderTarget> destino;
-    } m_lienzos[2];
-    std::unique_ptr<QRhiRenderPassDescriptor> m_paseLienzo, m_paseFinal;
-    std::unique_ptr<QRhiShaderResourceBindings> m_enlacesCapa, m_enlacesMezcla;
+        std::unique_ptr<QRhiTextureRenderTarget> destino, conserva; // el segundo no borra lo ya dibujado
+    } m_lienzos[5]; // dos diapositivas, uno de repuesto, capa aparte y máscara; los tres últimos, solo si hacen falta
+    std::unique_ptr<QRhiRenderPassDescriptor> m_paseLienzo, m_paseConserva, m_paseFinal;
+    std::unique_ptr<QRhiShaderResourceBindings> m_enlacesCapa;
+    std::map<std::vector<int>, std::unique_ptr<QRhiShaderResourceBindings>> m_enlacesLienzos;
     std::unique_ptr<QRhiTexture> m_vacia;
-    std::unique_ptr<QRhiGraphicsPipeline> m_dibujoCapa, m_dibujoMezcla;
+    std::unique_ptr<QRhiGraphicsPipeline> m_dibujoCapa, m_dibujoFusion, m_dibujoMezcla;
     std::unordered_map<std::string, Subida> m_subidas;
     std::vector<char> m_cola;
     quint32 m_paso = 0;

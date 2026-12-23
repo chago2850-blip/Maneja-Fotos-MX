@@ -6,9 +6,10 @@ layout(std140, binding = 0) uniform U {
     mat4 matriz;
     vec4 zona;
     vec4 datos;
+    vec4 medida; // xy: margen alrededor del cuadro, en fracciones
 };
 void main()
 {
-    v = posicion;
-    gl_Position = matriz * vec4(posicion, 0.0, 1.0);
+    v = posicion * (1.0 + 2.0 * medida.xy) - medida.xy;
+    gl_Position = matriz * vec4(v, 0.0, 1.0);
 }
