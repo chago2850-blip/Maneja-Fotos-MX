@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Compila x264 y FFmpeg como bibliotecas estáticas, con la misma receta en todos los sistemas.
+# Compila x264, dav1d (AV1 y AVIF) y FFmpeg como bibliotecas estáticas, con la misma receta en todos los sistemas.
 #
 #   construir.sh <objetivo> <carpeta de instalación>
 #
@@ -13,6 +13,8 @@ set -euo pipefail
 
 FFMPEG_ETIQUETA=n9.0.3
 X264_CONFIRMACION=31e19f92f00c7003fa115047ce50978bc98c3a0d
+DAV1D_ETIQUETA=1.5.5
+NVIDIA_ETIQUETA=n13.0.19.0
 ANDROID_API=28
 
 objetivo=${1:?falta el objetivo}
@@ -31,12 +33,15 @@ bajar() { # repositorio, referencia, carpeta
     git -C "$3" checkout -q FETCH_HEAD
 }
 bajar mirror/x264 "$X264_CONFIRMACION" x264
+bajar videolan/dav1d "refs/tags/$DAV1D_ETIQUETA" dav1d
 bajar FFmpeg/FFmpeg "refs/tags/$FFMPEG_ETIQUETA" ffmpeg
 
 x264_op=(--prefix="$destino" --enable-static --enable-pic --disable-cli --disable-opencl --bit-depth=8)
+dav1d_op=(--prefix="$destino" --libdir=lib --buildtype=release --default-library=static
+    -Denable_tools=false -Denable_tests=false -Dlogging=false)
 ff_op=(
     --prefix="$destino" --enable-static --disable-shared --enable-pic
-    --enable-gpl --enable-version3 --enable-libx264
+    --enable-gpl --enable-version3 --enable-libx264 --enable-libdav1d
     --disable-autodetect --disable-programs --disable-doc --disable-network --disable-debug
     --disable-avdevice --disable-avfilter
     --disable-encoders --enable-encoder=libx264,aac,pcm_s16le
@@ -45,14 +50,17 @@ ff_op=(
 )
 
 case $objetivo in
-linux) ;;
+linux) nvidia=1 ;;
 macos)
     export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-14.4}
+    ff_op+=(--enable-videotoolbox --enable-encoder=h264_videotoolbox)
     ;;
 windows)
     export CC=cl
     x264_op+=(--host=x86_64-w64-mingw32 --extra-cflags=-MD)
     ff_op+=(--toolchain=msvc --arch=x86_64 --target-os=win64 --extra-cflags=-MD)
+    ff_op+=(--enable-mediafoundation --enable-encoder=h264_mf)
+    nvidia=1
     ;;
 android-*)
     abi=${objetivo#android-}
@@ -70,6 +78,18 @@ android-*)
         --cc="$CC" --cxx="$CC++" --ar="$AR" --ranlib="$RANLIB" --strip="$STRIP" --nm="$NM"
         --enable-jni --enable-mediacodec --enable-encoder=h264_mediacodec
     )
+    cat > cruzado.ini <<FIN
+[binaries]
+c = '$CC'
+ar = '$AR'
+strip = '$STRIP'
+[host_machine]
+system = 'android'
+cpu_family = '$arq'
+cpu = '$arq'
+endian = 'little'
+FIN
+    dav1d_op+=(--cross-file "$trabajo/cruzado.ini")
     ;;
 *) echo "Objetivo desconocido: $objetivo" >&2; exit 2 ;;
 esac
@@ -77,16 +97,29 @@ esac
 export PKG_CONFIG_PATH="$destino/lib/pkgconfig"
 export PKG_CONFIG_LIBDIR="$PKG_CONFIG_PATH"
 
+# Solo cabeceras (MIT): el controlador de NVIDIA se busca al exportar y la app funciona igual sin él.
+if [ -n "${nvidia:-}" ]; then
+    bajar FFmpeg/nv-codec-headers "refs/tags/$NVIDIA_ETIQUETA" nvidia
+    make -C nvidia PREFIX="$destino" install
+    ff_op+=(--enable-ffnvcodec --enable-nvenc --enable-encoder=h264_nvenc)
+fi
+
+( cd dav1d && meson setup construido "${dav1d_op[@]}" && ninja -C construido install )
+if [ "$objetivo" = windows ]; then
+    cp "$destino/lib/libdav1d.a" "$destino/lib/dav1d.lib"
+fi
 ( cd x264 && ./configure "${x264_op[@]}" && make -j"$nucleos" && make install )
 ( cd ffmpeg && { ./configure --pkg-config=pkg-config "${ff_op[@]}" || { tail -40 ffbuild/config.log; exit 1; }; } \
     && make -j"$nucleos" && make install )
 
 mkdir -p "$destino/licencias"
 cp x264/COPYING "$destino/licencias/x264-COPYING"
+cp dav1d/COPYING "$destino/licencias/dav1d-COPYING"
 cp ffmpeg/COPYING.GPLv3 ffmpeg/COPYING.LGPLv2.1 ffmpeg/LICENSE.md "$destino/licencias/"
 {
     echo "FFmpeg $FFMPEG_ETIQUETA https://github.com/FFmpeg/FFmpeg"
     echo "x264 $X264_CONFIRMACION https://code.videolan.org/videolan/x264"
+    echo "dav1d $DAV1D_ETIQUETA https://code.videolan.org/videolan/dav1d"
     echo "Configuración de FFmpeg: ${ff_op[*]}"
 } > "$destino/licencias/VERSIONES.txt"
 echo "Listo: $destino"

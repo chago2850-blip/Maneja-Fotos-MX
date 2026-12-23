@@ -28,7 +28,7 @@ jobs:
       - name: Dependencias
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm ninja-build xvfb libgl-dev libegl-dev libopengl-dev libvulkan-dev \
+          sudo apt-get install -y nasm meson ninja-build xvfb libgl-dev libegl-dev libopengl-dev libvulkan-dev \
             libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
             libxcb-xinerama0 libxcb-image0 libxcb-randr0 libxcb-render-util0 libgl1-mesa-dri libfuse2 librsvg2-bin
       - uses: actions/cache/restore@v6
@@ -153,7 +153,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "14.4"
     steps:
       - uses: actions/checkout@v7
-      - run: brew install nasm ninja pkgconf
+      - run: brew install nasm meson ninja pkgconf
       - uses: actions/cache/restore@v6
         id: ff
         with:
@@ -254,7 +254,7 @@ jobs:
       - name: Dependencias
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm ninja-build libgl-dev libegl-dev
+          sudo apt-get install -y nasm meson ninja-build libgl-dev libegl-dev
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -E 'platforms;android-3[6-9]|build-tools;3[6-9]|ndk;(29|30)' | sort -u
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK" "platforms;$PLATAFORMA" "build-tools;$HERRAMIENTAS" > /dev/null

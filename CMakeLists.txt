@@ -31,7 +31,7 @@ if(NOT EXISTS "${MFMX_FFMPEG}/include/libavcodec/avcodec.h")
 endif()
 add_library(ffmpeg INTERFACE)
 target_include_directories(ffmpeg SYSTEM INTERFACE "${MFMX_FFMPEG}/include")
-foreach(l avformat avcodec swscale swresample avutil x264)
+foreach(l avformat avcodec swscale swresample avutil x264 dav1d)
     # Las rutas de búsqueda de Android excluyen todo lo ajeno al NDK, de ahí NO_CMAKE_FIND_ROOT_PATH.
     find_library(LIB_${l} NAMES ${l} lib${l}.a lib${l} PATHS "${MFMX_FFMPEG}/lib"
                  NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
@@ -39,10 +39,13 @@ foreach(l avformat avcodec swscale swresample avutil x264)
 endforeach()
 if(WIN32)
     target_link_libraries(ffmpeg INTERFACE bcrypt ole32 user32 secur32 ws2_32 mfuuid strmiids)
+elseif(APPLE)
+    target_link_libraries(ffmpeg INTERFACE "-framework VideoToolbox" "-framework CoreMedia" "-framework CoreVideo"
+                          "-framework CoreFoundation" "-framework CoreServices")
 elseif(ANDROID)
     # -Bsymbolic: el ensamblador de FFmpeg y x264 usa direcciones relativas dentro de la biblioteca.
     target_link_libraries(ffmpeg INTERFACE mediandk android log m -Wl,-Bsymbolic)
-elseif(NOT APPLE)
+else()
     target_link_libraries(ffmpeg INTERFACE m pthread dl)
 endif()
 

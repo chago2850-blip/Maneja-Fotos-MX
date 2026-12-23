@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <thread>
 #include <vector>
@@ -57,19 +58,28 @@ struct Codificador::Interno {
         cv->color_primaries = AVCOL_PRI_BT709;
         cv->color_trc = AVCOL_TRC_BT709;
         const bool x264 = qstrcmp(nombre, "libx264") == 0;
-        // Para darla antes de tiempo, FFmpeg manda un cuadro de prueba al codificador del teléfono y lo vacía;
+        // Para dar la cabecera antes de tiempo, FFmpeg manda un cuadro de prueba al codificador del teléfono y lo vacía;
         // después de eso los primeros segundos salen sin cuadro clave y no se pueden ver.
-        if (x264 && f->oformat->flags & AVFMT_GLOBALHEADER)
+        if (qstrcmp(nombre, "h264_mediacodec") != 0 && f->oformat->flags & AVFMT_GLOBALHEADER)
             cv->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         AVDictionary *op = nullptr;
         if (x264) {
             av_dict_set_int(&op, "crf", a.calidad, 0);
             av_dict_set(&op, "preset", a.velocidad.toLatin1().constData(), 0);
         } else {
-            // El codificador del dispositivo trabaja por tasa de bits, no por calidad.
+            // Los codificadores del equipo no comparten una escala de calidad, pero todos aceptan una tasa de bits.
             const double pixeles = double(cv->width) * cv->height * a.cuadrosNum / a.cuadrosDen;
             cv->bit_rate = int64_t(pixeles * 0.16 * std::pow(2.0, (20 - a.calidad) / 6.0));
+            cv->rc_max_rate = cv->bit_rate * 2;
+            cv->rc_buffer_size = int(std::min<int64_t>(cv->bit_rate * 2, INT_MAX));
             cv->pix_fmt = AV_PIX_FMT_NV12;
+            if (qstrcmp(nombre, "h264_nvenc") == 0) {
+                av_dict_set(&op, "preset", "p6", 0);
+                av_dict_set(&op, "rc", "vbr", 0);
+            } else if (qstrcmp(nombre, "h264_mf") == 0) {
+                av_dict_set(&op, "hw_encoding", "1", 0); // sin tarjeta es mejor x264
+                av_dict_set(&op, "rate_control", "pc_vbr", 0);
+            }
         }
         const int r = avcodec_open2(cv.get(), c, &op);
         av_dict_free(&op);
@@ -191,7 +201,9 @@ Codificador::Codificador(const QString &ruta, const AjustesVideo &a) : d(std::ma
     revisar(avformat_alloc_output_context2(&d->f, nullptr, "mp4", d->temporal.toUtf8().constData()),
             "No se pudo crear el video");
 
-    if (!(a.preferirEquipo && d->abrirVideo("h264_mediacodec", a)) && !d->abrirVideo("libx264", a))
+    static const char *const delEquipo[] = {"h264_mediacodec", "h264_videotoolbox", "h264_nvenc", "h264_mf"};
+    if (!(a.preferirEquipo && std::any_of(std::begin(delEquipo), std::end(delEquipo), [&](auto n) { return d->abrirVideo(n, a); }))
+        && !d->abrirVideo("libx264", a))
         throw Error("No hay un codificador H.264 que acepte este tamaño");
     d->sv = avformat_new_stream(d->f, nullptr);
     d->sv->time_base = d->cv->time_base;

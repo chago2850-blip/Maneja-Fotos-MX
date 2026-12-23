@@ -5,9 +5,11 @@ import QtQuick.Layouts
 
 Cuadro {
     id: raiz
-    signal elegido(int alto, int calidad)
+    signal elegido(int alto, int calidad, bool rapido)
     property int alto: 1080
     property int calidad: 20
+    // En el teléfono x264 tarda y calienta; en la computadora conviene la mejor calidad.
+    property bool rapido: Editor.movil
     titulo: qsTr("Exportar video")
 
     Rotulo { text: qsTr("Resolución") }
@@ -52,6 +54,17 @@ Cuadro {
             }
         }
     }
+    Interruptor {
+        text: Editor.movil ? qsTr("Usar el codificador del teléfono") : qsTr("Usar la tarjeta gráfica")
+        valor: raiz.rapido
+        onCambio: v => raiz.rapido = v
+    }
+    Rotulo {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: raiz.rapido ? qsTr("Es más rápido. Si tu equipo no lo permite, se usa el procesador.")
+                          : qsTr("Se usa el procesador: tarda más y da la mejor calidad para el mismo tamaño.")
+    }
     Rotulo {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -66,7 +79,7 @@ Cuadro {
             text: qsTr("Elegir dónde guardarlo")
             onClicked: {
                 raiz.close()
-                raiz.elegido(raiz.alto, raiz.calidad)
+                raiz.elegido(raiz.alto, raiz.calidad, raiz.rapido)
             }
         }
     }

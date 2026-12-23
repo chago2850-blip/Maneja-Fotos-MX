@@ -177,7 +177,7 @@ public:
     Q_INVOKABLE void irA(double segundos);
     Q_INVOKABLE void latir(); // una vez por cuadro de pantalla mientras se reproduce
 
-    Q_INVOKABLE void exportar(const QUrl &archivo, int alto, int calidad);
+    Q_INVOKABLE void exportar(const QUrl &archivo, int alto, int calidad, bool rapido = false);
     // `destino` es una carpeta, o un ZIP en Android.
     Q_INVOKABLE void exportarImagenes(const QUrl &destino, int alto, const QString &formato);
     Q_INVOKABLE void exportarRespaldo(const QUrl &archivo);

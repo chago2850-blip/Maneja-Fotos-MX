@@ -1534,12 +1534,12 @@ static QString conExtension(QString ruta, const QString &extension)
     return ruta;
 }
 
-void Editor::exportar(const QUrl &archivo, int alto, int calidad)
+void Editor::exportar(const QUrl &archivo, int alto, int calidad, bool rapido)
 {
     AjustesVideo a;
     a.tamano = tamanoPara(alto);
     a.calidad = calidad;
-    a.preferirEquipo = movil();
+    a.preferirEquipo = rapido;
     const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".mp4"));
     iniciarExportacion(ruta, QStringLiteral("video"), [p = m_p, ruta, a](QOffscreenSurface *s, const auto &avance) {
         return mf::exportar(p, ruta, a, s, avance);

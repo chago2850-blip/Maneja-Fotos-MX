@@ -308,10 +308,6 @@ int autoprueba(const QString &carpeta)
     }
 
     for (const bool equipo : {false, true}) {
-#ifndef Q_OS_ANDROID
-        if (equipo)
-            continue;
-#endif
         AjustesVideo a;
         a.tamano = lienzo;
         a.preferirEquipo = equipo;
@@ -319,7 +315,12 @@ int autoprueba(const QString &carpeta)
         reloj.start();
         const QString mp4 = dir.filePath(equipo ? "pase-equipo.mp4" : "pase.mp4");
         const auto r = exportar(*abierto, mp4, a, superficie.get(), [](double) { return true; });
-        comprobar(r.bien && r.aviso.isEmpty(), QStringLiteral("exportar el pase con %1: %2 cuadros en %3 ms %4 %5")
+        bool aplica = r.aviso.isEmpty();
+#ifndef Q_OS_ANDROID
+        // No toda computadora tiene una tarjeta que codifique; entonces debe funcionar el camino de siempre.
+        aplica = true;
+#endif
+        comprobar(r.bien && aplica, QStringLiteral("exportar el pase con %1: %2 cuadros en %3 ms %4 %5")
                                                     .arg(r.codificador).arg(r.cuadros).arg(reloj.elapsed()).arg(r.error, r.aviso));
         if (!r.bien)
             continue;

@@ -246,7 +246,7 @@ ApplicationWindow {
     }
 
     // ---------------------------------------------------------- Archivos
-    readonly property var tiposFoto: [qsTr("Fotos y videos") + " (*.jpg *.jpeg *.png *.webp *.heic *.heif *.gif *.bmp *.tif *.tiff *.mp4 *.mov *.m4v *.mkv *.avi *.webm *.mpg *.mts)", qsTr("Todos los archivos") + " (*)"]
+    readonly property var tiposFoto: [qsTr("Fotos y videos") + " (*.jpg *.jpeg *.png *.webp *.heic *.heif *.avif *.gif *.bmp *.tif *.tiff *.mp4 *.mov *.m4v *.mkv *.avi *.webm *.mpg *.mts)", qsTr("Todos los archivos") + " (*)"]
     readonly property var tiposProyecto: Editor.movil ? [] : [qsTr("Pases de Maneja-Fotos-MX") + " (*.mfmx)"]
     readonly property var tiposAbrir: Editor.movil ? [] : [qsTr("Pases y respaldos") + " (*.mfmx *.zip)"]
     readonly property var tiposZip: [qsTr("Archivo ZIP") + " (*.zip)"]
@@ -272,10 +272,11 @@ ApplicationWindow {
         id: destino
         property int alto
         property int calidad
+        property bool rapido
         fileMode: FileDialog.SaveFile
         defaultSuffix: "mp4"
         nameFilters: [qsTr("Video MP4") + " (*.mp4)"]
-        onAccepted: Editor.exportar(selectedFile, alto, calidad)
+        onAccepted: Editor.exportar(selectedFile, alto, calidad, rapido)
     }
     FileDialog { id: imagenMarca; nameFilters: ventana.tiposFoto; onAccepted: Editor.importarMarca(selectedFile) }
     FileDialog { id: respaldo; fileMode: FileDialog.SaveFile; defaultSuffix: "zip"; nameFilters: ventana.tiposZip; onAccepted: Editor.exportarRespaldo(selectedFile) }
@@ -285,9 +286,10 @@ ApplicationWindow {
     DialogoImagenes { id: imagenes; onElegido: Editor.movil ? zipImagenes.open() : carpetaImagenes.open() }
     DialogoExportar {
         id: exportar
-        onElegido: (alto, calidad) => {
+        onElegido: (alto, calidad, rapido) => {
             destino.alto = alto
             destino.calidad = calidad
+            destino.rapido = rapido
             destino.open()
         }
     }

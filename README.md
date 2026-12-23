@@ -10,7 +10,7 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 
 ## Qué hace
 
-- Importa fotos (JPEG, PNG, WebP, HEIC, GIF, TIFF, BMP), videos y música, también arrastrándolos a la ventana.
+- Importa fotos (JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP), videos y música, también arrastrándolos a la ventana.
 - Cada diapositiva puede llevar varias capas de foto, video y texto, con posición, escala, giro, perspectiva, recorte y opacidad.
 - Color y luz, desenfoque, viñeta, bordes, sombras, formas, máscaras, grupos y 18 modos de fusión.
 - Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
@@ -45,7 +45,7 @@ maneja-fotos-mx --autoprueba                                  # revisa que el mo
 
 ## Compilar
 
-Se necesita CMake 3.24, Ninja, un compilador de C++20, NASM y Qt 6.9 o posterior
+Se necesita CMake 3.24, Ninja, un compilador de C++20, NASM, Meson y Qt 6.9 o posterior
 con los módulos *Qt Shader Tools* y *Qt Image Formats*.
 
 ```sh

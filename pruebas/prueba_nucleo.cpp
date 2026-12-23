@@ -286,6 +286,8 @@ private slots:
         QVERIFY(parecido(im.pixelColor(30, 20), rojo));
         QVERIFY(parecido(im.pixelColor(30, 75), azul));
         QVERIFY(parecido(im.pixelColor(120, 50), verde));
+        const QImage av1 = leerHeif(QStringLiteral(DATOS "/colores.avif"));
+        QVERIFY(parecido(av1.pixelColor(30, 20), rojo) && parecido(av1.pixelColor(30, 75), azul) && parecido(av1.pixelColor(120, 50), verde));
         // Tomada con el teléfono de lado: un cuarto de vuelta a la derecha.
         const QImage g = leerHeif(girada);
         QCOMPARE(g.size(), QSize(96, 160));
