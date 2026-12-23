@@ -24,16 +24,24 @@ adb install -r "$apk"
 
 paquete=mx.manejafotos.app
 actividad=$paquete/org.qtproject.qt.android.bindings.QtActivity
-adb logcat -c
-adb shell am start -n $actividad -e applicationArguments "--autoprueba"
 bien=1
-for _ in $(seq 100); do
-    adb logcat -d > $salida/logcat.txt
-    # Otras apps del emulador también se cierran solas; solo cuenta la nuestra.
-    pid=$(sed -nE "s/.*Start proc ([0-9]+):$paquete\/.*/\1/p" $salida/logcat.txt | tail -1)
-    grep -q 'AUTOPRUEBA TERMINADA' $salida/logcat.txt && { bien=0; break; }
-    [ -n "$pid" ] && grep -qE "Fatal signal.* pid $pid |Process $pid exited|Process: $paquete," $salida/logcat.txt && break
-    sleep 3
+# Recién encendido, Android puede cerrar la app antes de que empiece; eso se repite, una falla de la prueba no.
+for intento in 1 2 3; do
+    adb logcat -c
+    adb shell am start -n $actividad -e applicationArguments "--autoprueba"
+    for _ in $(seq 100); do
+        sleep 3
+        adb logcat -d > $salida/logcat.txt
+        # Otras apps del emulador también se cierran solas; solo cuenta la nuestra.
+        pid=$(sed -nE "s/.*Start proc ([0-9]+):$paquete\/.*/\1/p" $salida/logcat.txt | tail -1)
+        grep -q 'AUTOPRUEBA TERMINADA' $salida/logcat.txt && { bien=0; break; }
+        [ -n "$pid" ] && grep -qE "Fatal signal.* pid $pid |System.exit called|Process: $paquete," $salida/logcat.txt && break
+    done
+    grep -q AUTOPRUEBA $salida/logcat.txt && break
+    echo "Intento $intento: la app se cerró antes de empezar"
+    grep -E "ActivityTaskManager|ActivityManager|onfig" $salida/logcat.txt | grep -iE "$paquete|config" | cut -c1-300 | tail -15 || true
+    adb shell am force-stop $paquete
+    sleep 15
 done
 grep -E 'AUTOPRUEBA' $salida/logcat.txt || true
 if [ $bien != 0 ] || ! grep -q 'TERMINADA SIN FALLAS' $salida/logcat.txt; then

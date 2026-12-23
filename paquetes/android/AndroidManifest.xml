@@ -18,9 +18,10 @@
         android:label="Maneja-Fotos-MX"
         android:icon="@mipmap/icono"
         android:enableOnBackInvokedCallback="true">
+        <!-- Qt no sabe recrear la actividad: un cambio que falte en esta lista cierra la app. -->
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
-            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density|touchscreen|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths"
             android:label="Maneja-Fotos-MX"
             android:launchMode="singleTop"
             android:screenOrientation="unspecified"
