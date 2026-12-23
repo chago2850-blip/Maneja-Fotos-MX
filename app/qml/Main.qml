@@ -1,9 +1,415 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import QtQuick.Window
+import QtQuick.Controls.Basic
+import QtQuick.Dialogs
+import QtQuick.Layouts
 
-Window {
+ApplicationWindow {
+    id: ventana
     visible: true
-    width: 1280
-    height: 800
+    width: Math.min(1280, Screen.width)
+    height: Math.min(820, Screen.height)
+    minimumWidth: 340
+    minimumHeight: 480
+    color: Tema.panel
+    title: Editor.titulo + (Editor.modificado ? " •" : "") + " · Maneja-Fotos-MX"
+    font.pixelSize: Tema.letra
+
+    // En pantallas angostas los ajustes pasan abajo y se muestra lo esencial.
+    readonly property bool compacta: width < 820
+    property int pestana: 1
+    property var siguiente: null
+
+    onClosing: c => {
+        if (Editor.movil) {
+            Editor.autoguardar()
+        } else if (Editor.modificado) {
+            c.accepted = false
+            alTerminar(() => Qt.exit(0))
+        }
+    }
+    // Pregunta por los cambios sin guardar antes de seguir con otra cosa.
+    function alTerminar(accion) {
+        if (!Editor.modificado) {
+            accion()
+            return
+        }
+        siguiente = accion
+        sinGuardar.open()
+    }
+    function guardar() {
+        if (Editor.tieneArchivo)
+            return Editor.guardar()
+        guardarComo.open()
+        return false
+    }
+
+    FrameAnimation { running: Editor.reproduciendo; onTriggered: Editor.latir() }
+
+    // ---------------------------------------------------------- Acciones
+    Action { id: aNuevo; text: qsTr("Nuevo pase"); shortcut: StandardKey.New; onTriggered: ventana.alTerminar(() => Editor.nuevo()) }
+    Action { id: aAbrir; text: qsTr("Abrir…"); shortcut: StandardKey.Open; onTriggered: ventana.alTerminar(() => abrir.open()) }
+    Action { id: aGuardar; text: qsTr("Guardar"); shortcut: StandardKey.Save; onTriggered: ventana.guardar() }
+    Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: StandardKey.SaveAs; onTriggered: guardarComo.open() }
+    Action { id: aBuscar; text: qsTr("Buscar archivos perdidos…"); enabled: Editor.perdidos > 0; onTriggered: carpetaPerdidos.open() }
+    Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0 && !Editor.exportando; onTriggered: exportar.open() }
+    Action { id: aAcerca; text: qsTr("Acerca de Maneja-Fotos-MX"); onTriggered: acerca.open() }
+    Shortcut { sequences: [StandardKey.Undo]; onActivated: Editor.deshacer() }
+    Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; onActivated: Editor.rehacer() }
+    // Con un campo de texto activo, estas teclas son para escribir.
+    readonly property bool escribiendo: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
+    Shortcut { enabled: !ventana.escribiendo; sequence: "Space"; onActivated: Editor.reproduciendo ? Editor.pausar() : Editor.reproducir() }
+    Shortcut { enabled: !ventana.escribiendo; sequence: "Left"; onActivated: Editor.elegirDiapositiva(Editor.actual - 1) }
+    Shortcut { enabled: !ventana.escribiendo; sequence: "Right"; onActivated: Editor.elegirDiapositiva(Editor.actual + 1) }
+    Shortcut { enabled: !ventana.escribiendo; sequence: "Delete"; onActivated: Editor.quitarDiapositiva() }
+    Shortcut { enabled: !ventana.escribiendo; sequence: "Ctrl+D"; onActivated: Editor.duplicarDiapositiva() }
+
+    // ---------------------------------------------------------- Barra superior
+    header: Rectangle {
+        implicitHeight: (Tema.tactil ? 56 : 48) + ventana.SafeArea.margins.top
+        color: Tema.panel
+        RowLayout {
+            anchors.fill: parent
+            anchors.topMargin: ventana.SafeArea.margins.top
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
+            spacing: 6
+            Boton {
+                plano: true
+                icono: "menu"
+                ayuda: qsTr("Menú")
+                onClicked: menu.popup(this, 0, height + 4)
+                MenuApp {
+                    id: menu
+                    MenuItem { action: aNuevo }
+                    MenuItem { action: aAbrir }
+                    MenuItem { action: aGuardar }
+                    MenuItem { action: aGuardarComo }
+                    MenuItem { action: aBuscar }
+                    MenuItem { action: aExportar }
+                    MenuItem { action: aAcerca }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: Editor.titulo + (Editor.modificado && !Editor.movil ? " •" : "")
+                color: Tema.crema
+                elide: Text.ElideRight
+                font.family: Tema.titulos
+                font.pixelSize: 17
+                font.weight: Font.DemiBold
+            }
+            Boton { plano: true; icono: "deshacer"; ayuda: qsTr("Deshacer"); enabled: Editor.puedeDeshacer; onClicked: Editor.deshacer() }
+            Boton { plano: true; icono: "rehacer"; ayuda: qsTr("Rehacer"); enabled: Editor.puedeRehacer; onClicked: Editor.rehacer() }
+            Boton {
+                id: formato
+                readonly property var opciones: [
+                    { nombre: qsTr("Horizontal 16:9"), corto: "16:9", w: 1920, h: 1080 },
+                    { nombre: qsTr("Vertical 9:16"), corto: "9:16", w: 1080, h: 1920 },
+                    { nombre: qsTr("Cuadrado 1:1"), corto: "1:1", w: 1080, h: 1080 },
+                    { nombre: qsTr("Retrato 4:5"), corto: "4:5", w: 1080, h: 1350 },
+                    { nombre: qsTr("Clásico 4:3"), corto: "4:3", w: 1440, h: 1080 },
+                    { nombre: qsTr("Cine 21:9"), corto: "21:9", w: 2520, h: 1080 }
+                ]
+                text: opciones.find(o => o.w === Editor.lienzo.width && o.h === Editor.lienzo.height)?.corto ?? Editor.lienzo.width + "×" + Editor.lienzo.height
+                ayuda: qsTr("Formato del pase")
+                onClicked: menuFormato.popup(this, 0, height + 4)
+                MenuApp {
+                    id: menuFormato
+                    Repeater {
+                        model: formato.opciones
+                        MenuItem {
+                            required property var modelData
+                            text: modelData.nombre
+                            onTriggered: Editor.cambiarLienzo(modelData.w, modelData.h)
+                        }
+                    }
+                }
+            }
+            Boton { principal: true; text: qsTr("Exportar"); enabled: aExportar.enabled; onClicked: exportar.open() }
+        }
+    }
+
+    // ---------------------------------------------------------- Contenido
+    // Ancha: escenario y ajustes lado a lado, y el tendedero abajo.
+    // Angosta: escenario, tendedero y ajustes, uno sobre otro.
+    Item {
+        id: cuerpo
+        anchors.fill: parent
+        anchors.bottomMargin: ventana.SafeArea.margins.bottom
+        readonly property real altoTendedero: ventana.compacta ? 132 : 176
+        readonly property real anchoAjustes: ventana.compacta ? width : 330
+
+        ColumnLayout {
+            id: arriba
+            width: ventana.compacta ? parent.width : parent.width - cuerpo.anchoAjustes
+            height: ventana.compacta ? parent.height * 0.4 : parent.height - cuerpo.altoTendedero
+            spacing: 0
+            Escenario {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                onPedirFotos: fotos.open()
+            }
+            Transporte {
+                Layout.fillWidth: true
+                Layout.margins: Tema.tactil ? 4 : 6
+                Layout.rightMargin: 14
+            }
+        }
+
+        // Ajustes: a la derecha en pantallas anchas, abajo en las angostas.
+        ColumnLayout {
+            readonly property real tope: ventana.compacta ? arriba.height + cuerpo.altoTendedero + 4 : 8
+            x: parent.width - cuerpo.anchoAjustes + 12
+            y: tope
+            width: cuerpo.anchoAjustes - 24
+            height: (ventana.compacta ? parent.height : arriba.height) - tope
+            spacing: 8
+            RowLayout {
+                spacing: 4
+                Repeater {
+                    model: [qsTr("Capas"), qsTr("Diapositiva"), qsTr("Música")]
+                    Boton {
+                        required property string modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        text: modelData
+                        checked: ventana.pestana === index
+                        onClicked: ventana.pestana = index
+                    }
+                }
+            }
+            Flickable {
+                id: hoja
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: panel.implicitHeight + 16
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                Item {
+                    id: panel
+                    width: hoja.width - 10
+                    implicitHeight: [pCapa, pDiapositiva, pMusica][ventana.pestana].implicitHeight
+                    PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open() }
+                    PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1 }
+                    PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: cancion.open() }
+                }
+                Connections {
+                    target: ventana
+                    function onPestanaChanged() { hoja.contentY = 0 }
+                }
+            }
+        }
+
+        RowLayout {
+            y: arriba.height
+            width: parent.width
+            height: cuerpo.altoTendedero
+            spacing: 0
+            ColumnLayout {
+                Layout.margins: 8
+                Layout.fillWidth: false
+                spacing: 6
+                Boton { icono: "mas"; text: ventana.compacta ? "" : qsTr("Fotos y videos"); ayuda: qsTr("Agregar fotos y videos"); Layout.fillWidth: true; enabled: !Editor.importando; onClicked: fotos.open() }
+                Boton { icono: "texto"; text: ventana.compacta ? "" : qsTr("Diapositiva de color"); ayuda: qsTr("Agregar una diapositiva de color"); Layout.fillWidth: true; onClicked: Editor.agregarDiapositiva() }
+            }
+            Tendedero {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                onPedirTransicion: ventana.pestana = 1
+            }
+        }
+    }
+
+    DropArea {
+        anchors.fill: parent
+        onEntered: d => d.accepted = d.hasUrls
+        onDropped: d => {
+            if (d.urls.length === 1 && String(d.urls[0]).toLowerCase().endsWith(".mfmx"))
+                ventana.alTerminar(() => Editor.abrir(d.urls[0]))
+            else
+                Editor.importar(d.urls)
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: parent.containsDrag
+            color: "#30D81E72"
+            border.width: 3
+            border.color: Tema.rosa
+        }
+    }
+
+    // ---------------------------------------------------------- Archivos
+    readonly property var tiposFoto: [qsTr("Fotos y videos") + " (*.jpg *.jpeg *.png *.webp *.gif *.bmp *.tif *.tiff *.mp4 *.mov *.m4v *.mkv *.avi *.webm *.mpg *.mts)", qsTr("Todos los archivos") + " (*)"]
+    readonly property var tiposProyecto: Editor.movil ? [] : [qsTr("Pases de Maneja-Fotos-MX") + " (*.mfmx)"]
+    FileDialog { id: fotos; fileMode: FileDialog.OpenFiles; nameFilters: ventana.tiposFoto; onAccepted: Editor.importar(selectedFiles) }
+    FileDialog { id: fotosCapa; fileMode: FileDialog.OpenFiles; nameFilters: ventana.tiposFoto; onAccepted: Editor.importarCapas(selectedFiles) }
+    FileDialog { id: cancion; nameFilters: [qsTr("Música") + " (*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.wma *.aif *.aiff)", qsTr("Todos los archivos") + " (*)"]; onAccepted: Editor.importarMusica(selectedFile) }
+    FileDialog { id: abrir; nameFilters: ventana.tiposProyecto; onAccepted: Editor.abrir(selectedFile) }
+    FileDialog {
+        id: guardarComo
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "mfmx"
+        nameFilters: ventana.tiposProyecto
+        onAccepted: {
+            if (Editor.guardarComo(selectedFile) && ventana.siguiente) {
+                ventana.siguiente()
+                ventana.siguiente = null
+            }
+        }
+        onRejected: ventana.siguiente = null
+    }
+    FolderDialog { id: carpetaPerdidos; onAccepted: Editor.buscarPerdidos(selectedFolder) }
+    FileDialog {
+        id: destino
+        property int alto
+        property int calidad
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "mp4"
+        nameFilters: [qsTr("Video MP4") + " (*.mp4)"]
+        onAccepted: Editor.exportar(selectedFile, alto, calidad)
+    }
+    DialogoExportar {
+        id: exportar
+        onElegido: (alto, calidad) => {
+            destino.alto = alto
+            destino.calidad = calidad
+            destino.open()
+        }
+    }
+
+    // ---------------------------------------------------------- Mensajes
+    Cuadro {
+        id: progreso
+        titulo: qsTr("Exportando video")
+        visible: Editor.exportando
+        closePolicy: Popup.NoAutoClose
+        ProgressBar {
+            id: barra
+            Layout.fillWidth: true
+            value: Editor.avance
+            background: Rectangle { implicitHeight: 8; radius: 4; color: Tema.borde }
+            contentItem: Item { Rectangle { width: barra.visualPosition * parent.width; height: parent.height; radius: 4; color: Tema.rosa } }
+        }
+        RowLayout {
+            Rotulo { Layout.fillWidth: true; text: qsTr("%1 % listo").arg(Math.floor(Editor.avance * 100)) }
+            Boton { text: qsTr("Cancelar exportación"); onClicked: Editor.cancelarExportacion() }
+        }
+    }
+    Cuadro {
+        id: listo
+        property url archivo
+        titulo: qsTr("Tu video está listo")
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            Boton { text: qsTr("Cerrar"); onClicked: listo.close() }
+            Boton {
+                principal: true
+                text: qsTr("Ver video")
+                onClicked: {
+                    listo.close()
+                    Qt.openUrlExternally(listo.archivo)
+                }
+            }
+        }
+    }
+    Cuadro {
+        id: sinGuardar
+        titulo: qsTr("¿Guardar los cambios de «%1»?").arg(Editor.titulo)
+        GridLayout {
+            Layout.fillWidth: true
+            columns: sinGuardar.width < 380 ? 1 : 3
+            Boton { text: qsTr("No guardar"); Layout.fillWidth: true; onClicked: { sinGuardar.close(); Editor.descartarRecuperacion(); ventana.siguiente(); ventana.siguiente = null } }
+            Boton { text: qsTr("Cancelar"); Layout.fillWidth: true; onClicked: { sinGuardar.close(); ventana.siguiente = null } }
+            Boton {
+                principal: true
+                text: qsTr("Guardar")
+                Layout.fillWidth: true
+                onClicked: {
+                    sinGuardar.close()
+                    if (ventana.guardar()) {
+                        ventana.siguiente()
+                        ventana.siguiente = null
+                    }
+                }
+            }
+        }
+    }
+    Cuadro {
+        id: recuperacion
+        titulo: qsTr("Hay un pase sin guardar")
+        closePolicy: Popup.NoAutoClose
+        Rotulo { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("La app se cerró antes de guardarlo. ¿Quieres seguir donde te quedaste?") }
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            Boton { text: qsTr("Descartar"); onClicked: { recuperacion.close(); Editor.descartarRecuperacion() } }
+            Boton { principal: true; text: qsTr("Recuperar"); onClicked: { recuperacion.close(); Editor.recuperar() } }
+        }
+    }
+    Cuadro {
+        id: acerca
+        titulo: "Maneja-Fotos-MX " + Qt.application.version
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.StyledText
+            color: Tema.texto
+            linkColor: Tema.amarillo
+            font.pixelSize: Tema.letra
+            text: qsTr("Pases de diapositivas con fotos, video, música y títulos.<br><br>Es software libre: puedes usarlo, estudiarlo, compartirlo y modificarlo bajo la <b>GPL, versión 3 o posterior</b>. Se entrega sin garantía.<br><br>Usa Qt, FFmpeg, x264 y miniaudio.<br><a href=\"https://github.com/chago2850-blip/Maneja-Fotos-MX\">Código fuente y licencias</a>")
+            onLinkActivated: l => Qt.openUrlExternally(l)
+        }
+        Boton { Layout.alignment: Qt.AlignRight; text: qsTr("Cerrar"); onClicked: acerca.close() }
+    }
+    Rectangle {
+        id: nota
+        property bool problema
+        function decir(t, p) {
+            textoNota.text = t
+            problema = p
+            opacity = 1
+            quitar.restart()
+        }
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        width: Math.min(textoNota.implicitWidth + 32, parent.width - 32)
+        height: textoNota.implicitHeight + 22
+        radius: Tema.radio
+        color: Tema.crema
+        border.width: problema ? 3 : 0
+        border.color: Tema.rosa
+        opacity: 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Text {
+            id: textoNota
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, ventana.width - 64)
+            wrapMode: Text.Wrap
+            color: Tema.tinta
+            font.pixelSize: Tema.letra + 1
+            Accessible.role: Accessible.AlertMessage
+        }
+        TapHandler { onTapped: nota.opacity = 0 }
+        Timer { id: quitar; interval: 7000; onTriggered: nota.opacity = 0 }
+    }
+    Connections {
+        target: Editor
+        function onAviso(texto, problema) { nota.decir(texto, problema) }
+        function onExportacionLista(archivo) {
+            listo.archivo = archivo
+            listo.open()
+        }
+    }
+    Component.onCompleted: {
+        if (Editor.hayRecuperacion) {
+            if (Editor.movil)
+                Editor.recuperar()
+            else
+                recuperacion.open()
+        }
+    }
 }

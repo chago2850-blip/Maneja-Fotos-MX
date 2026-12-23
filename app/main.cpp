@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "autoprueba.h"
+#include "editor.h"
 #include "nucleo/archivo.h"
 #include "render/exportador.h"
 
@@ -85,9 +86,13 @@ int main(int argc, char **argv)
         return exportarDesdeConsola(proyecto, args.value(exporta), args.value(altura).toInt());
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
+    // Debe existir antes y destruirse después que la interfaz.
+    Editor editor(nullptr);
     QQmlApplicationEngine motor;
     QObject::connect(&motor, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
                      Qt::QueuedConnection);
     motor.loadFromModule("ManejaFotos", "Main");
+    if (!proyecto.isEmpty())
+        editor.abrir(QUrl::fromLocalFile(QFileInfo(proyecto).absoluteFilePath()));
     return app.exec();
 }

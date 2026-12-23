@@ -4,18 +4,48 @@ include(recursos.cmake)
 qt_add_executable(maneja-fotos-mx WIN32 MACOSX_BUNDLE
     main.cpp
     autoprueba.cpp autoprueba.h
+    editor.cpp editor.h
+    miniaturas.cpp miniaturas.h
+    modelo.cpp modelo.h
+    reproductor.cpp reproductor.h
+    vistaprevia.cpp vistaprevia.h
+    miniaudio.cpp miniaudio_config.h
 )
 mfmx_recursos(maneja-fotos-mx)
 
+set_source_files_properties(qml/Tema.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+target_include_directories(maneja-fotos-mx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 qt_add_qml_module(maneja-fotos-mx
     URI ManejaFotos
     VERSION 1.0
     QML_FILES
         qml/Main.qml
+        qml/Boton.qml
+        qml/Colores.qml
+        qml/Cuadro.qml
+        qml/Deslizador.qml
+        qml/DialogoExportar.qml
+        qml/Escenario.qml
+        qml/Icono.qml
+        qml/Interruptor.qml
+        qml/MenuApp.qml
+        qml/PanelCapa.qml
+        qml/PanelDiapositiva.qml
+        qml/PanelMusica.qml
+        qml/Rotulo.qml
+        qml/Seccion.qml
+        qml/Selector.qml
+        qml/Tema.qml
+        qml/Tendedero.qml
+        qml/Transporte.qml
 )
 target_compile_definitions(maneja-fotos-mx PRIVATE MFMX_VERSION="${PROJECT_VERSION}")
 target_link_libraries(maneja-fotos-mx PRIVATE
     motor Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Svg)
+
+if(APPLE)
+    target_link_libraries(maneja-fotos-mx PRIVATE "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
+endif()
 
 if(WIN32)
     target_sources(maneja-fotos-mx PRIVATE "${CMAKE_SOURCE_DIR}/paquetes/windows/icono.rc")

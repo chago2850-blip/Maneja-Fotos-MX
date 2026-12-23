@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "miniaturas.h"
+#include "modelo.h"
+#include "nucleo/proyecto.h"
+#include "render/exportador.h"
+#include "reproductor.h"
+
+#include <QQmlEngine>
+#include <QTimer>
+#include <QUrl>
+
+namespace mf {
+
+// Estado de la app y todas las acciones de la interfaz.
+class Editor : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+
+    Q_PROPERTY(QString titulo READ titulo NOTIFY archivoCambio)
+    Q_PROPERTY(bool modificado READ modificado NOTIFY archivoCambio)
+    Q_PROPERTY(bool tieneArchivo READ tieneArchivo NOTIFY archivoCambio)
+    Q_PROPERTY(bool soloLectura READ soloLectura NOTIFY archivoCambio)
+    Q_PROPERTY(bool puedeDeshacer READ puedeDeshacer NOTIFY proyectoCambio)
+    Q_PROPERTY(bool puedeRehacer READ puedeRehacer NOTIFY proyectoCambio)
+    Q_PROPERTY(QAbstractItemModel *diapositivas READ diapositivas CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *capas READ capas CONSTANT)
+    Q_PROPERTY(int cuenta READ cuenta NOTIFY proyectoCambio)
+    Q_PROPERTY(int actual READ actual WRITE elegirDiapositiva NOTIFY seleccionCambio)
+    Q_PROPERTY(int capaActual READ capaActual WRITE elegirCapa NOTIFY seleccionCambio)
+    Q_PROPERTY(QVariantMap diapositiva READ diapositiva NOTIFY fichaCambio)
+    Q_PROPERTY(QVariantMap capa READ capa NOTIFY fichaCambio)
+    Q_PROPERTY(QVariantMap musica READ musica NOTIFY fichaCambio)
+    Q_PROPERTY(QSize lienzo READ lienzo NOTIFY proyectoCambio)
+    Q_PROPERTY(double cuadros READ cuadros NOTIFY proyectoCambio)
+    Q_PROPERTY(double duracion READ duracion NOTIFY proyectoCambio)
+    Q_PROPERTY(double posicion READ posicion NOTIFY posicionCambio)
+    Q_PROPERTY(bool reproduciendo READ reproduciendo NOTIFY reproduccionCambio)
+    // En edición se ve la diapositiva elegida sola, al inicio (0) o al final (1) de su movimiento.
+    Q_PROPERTY(bool editando READ editando NOTIFY muestraCambio)
+    Q_PROPERTY(int estado READ estado WRITE fijarEstado NOTIFY fichaCambio)
+    Q_PROPERTY(int perdidos READ perdidos NOTIFY proyectoCambio)
+    Q_PROPERTY(int importando READ importando NOTIFY importacionCambio)
+    Q_PROPERTY(bool exportando READ exportando NOTIFY exportacionCambio)
+    Q_PROPERTY(double avance READ avance NOTIFY exportacionCambio)
+    Q_PROPERTY(bool hayRecuperacion READ hayRecuperacion NOTIFY archivoCambio)
+    Q_PROPERTY(QVariantList transiciones READ listaTransiciones CONSTANT)
+    Q_PROPERTY(QVariantList movimientos READ listaMovimientos CONSTANT)
+    Q_PROPERTY(QStringList fuentes READ fuentes CONSTANT)
+    Q_PROPERTY(bool movil READ movil CONSTANT)
+
+public:
+    // Sin constructor por omisión: si lo tuviera, QML crearía otro Editor en vez de llamar a create().
+    explicit Editor(QObject *padre);
+    ~Editor() override;
+    static Editor *create(QQmlEngine *, QJSEngine *);
+    static Editor *instancia();
+
+    QString titulo() const;
+    bool modificado() const { return m_modificado; }
+    bool tieneArchivo() const { return !m_ruta.isEmpty(); }
+    bool soloLectura() const { return m_p.formato > versionFormato; }
+    bool puedeDeshacer() const { return !m_atras.isEmpty(); }
+    bool puedeRehacer() const { return !m_adelante.isEmpty(); }
+    QAbstractItemModel *diapositivas() { return &m_diapositivas; }
+    QAbstractItemModel *capas() { return &m_capas; }
+    int cuenta() const { return int(m_p.diapositivas.size()); }
+    int actual() const { return m_actual; }
+    int capaActual() const { return m_capa; }
+    QVariantMap diapositiva() const;
+    QVariantMap capa() const;
+    QVariantMap musica() const;
+    QSize lienzo() const { return m_p.lienzo; }
+    double cuadros() const { return double(m_p.cuadrosNum) / m_p.cuadrosDen; }
+    double duracion() const { return aSegundos(m_p.duracion()); }
+    double posicion() const { return aSegundos(m_posicion); }
+    bool reproduciendo() const { return m_reproductor.activo(); }
+    bool editando() const { return m_editando; }
+    int estado() const { return m_estado; }
+    void fijarEstado(int e);
+    int perdidos() const { return m_perdidos; }
+    int importando() const { return m_importando; }
+    bool exportando() const { return bool(m_exportacion); }
+    double avance() const { return m_avance; }
+    bool hayRecuperacion() const { return m_hayRecuperacion; }
+    static QVariantList listaTransiciones();
+    static QVariantList listaMovimientos();
+    static QStringList fuentes();
+    static bool movil();
+
+    Almacen *almacen() { return &m_almacen; }
+    Miniaturas *miniaturas() { return m_miniaturas; }
+    const Proyecto &proyecto() const { return m_p; }
+    // Lo que debe dibujar la vista previa ahora mismo.
+    std::pair<Proyecto, qint64> muestra() const;
+
+    Q_INVOKABLE void nuevo();
+    Q_INVOKABLE bool abrir(const QUrl &archivo);
+    Q_INVOKABLE bool guardar();
+    Q_INVOKABLE bool guardarComo(const QUrl &archivo);
+    Q_INVOKABLE void recuperar();
+    Q_INVOKABLE void descartarRecuperacion();
+    Q_INVOKABLE void autoguardar();
+    Q_INVOKABLE void deshacer();
+    Q_INVOKABLE void rehacer();
+
+    Q_INVOKABLE void importar(const QList<QUrl> &archivos);
+    Q_INVOKABLE void importarCapas(const QList<QUrl> &archivos);
+    Q_INVOKABLE void importarMusica(const QUrl &archivo);
+    Q_INVOKABLE void buscarPerdidos(const QUrl &carpeta);
+
+    Q_INVOKABLE void elegirDiapositiva(int i);
+    Q_INVOKABLE void elegirCapa(int i);
+    Q_INVOKABLE void agregarDiapositiva();
+    Q_INVOKABLE void duplicarDiapositiva();
+    Q_INVOKABLE void quitarDiapositiva();
+    Q_INVOKABLE void moverDiapositiva(int de, int a);
+    Q_INVOKABLE void cambiarDiapositiva(const QString &campo, const QVariant &valor);
+    Q_INVOKABLE void aplicarATodas(const QString &campo);
+
+    Q_INVOKABLE void agregarTexto(const QString &contenido);
+    Q_INVOKABLE void quitarCapa();
+    Q_INVOKABLE void moverCapa(int de, int a);
+    Q_INVOKABLE void cambiarCapa(const QString &campo, const QVariant &valor);
+    Q_INVOKABLE void moverYEscalar(double x, double y, double escala, double giro);
+    Q_INVOKABLE void aplicarMovimiento(const QString &tipo);
+    Q_INVOKABLE void movimientoATodas(const QString &tipo);
+
+    Q_INVOKABLE void cambiarMusica(const QString &campo, const QVariant &valor);
+    Q_INVOKABLE void quitarMusica();
+    Q_INVOKABLE void ajustarAMusica();
+    Q_INVOKABLE void cambiarLienzo(int ancho, int alto);
+    Q_INVOKABLE void cambiarCuadros(int num, int den);
+
+    Q_INVOKABLE void reproducir();
+    Q_INVOKABLE void pausar();
+    Q_INVOKABLE void irA(double segundos);
+    Q_INVOKABLE void latir(); // una vez por cuadro de pantalla mientras se reproduce
+
+    Q_INVOKABLE void exportar(const QUrl &archivo, int alto, int calidad);
+    Q_INVOKABLE void cancelarExportacion();
+
+    // Esquinas de una capa en fracciones del lienzo, para los controles en pantalla.
+    Q_INVOKABLE QVariantList contorno(int capa) const;
+    Q_INVOKABLE int capaEn(double x, double y) const;
+    Q_INVOKABLE static QString reloj(double segundos);
+
+signals:
+    void archivoCambio();
+    void proyectoCambio();
+    void seleccionCambio();
+    void fichaCambio();
+    void posicionCambio();
+    void reproduccionCambio();
+    void muestraCambio();
+    void importacionCambio();
+    void exportacionCambio();
+    void aviso(const QString &texto, bool problema);
+    void exportacionLista(const QUrl &archivo);
+
+private:
+    void tocar(const QString &grupo = {}); // guarda el estado para deshacer antes de un cambio
+    void cambiado();                       // después de un cambio
+    void cargar(const Proyecto &p, const QString &ruta);
+    void refrescar();
+    void leerArchivos(const QList<QUrl> &archivos, const std::function<void(const QList<Medio> &)> &alTerminar);
+    QString traerALaApp(const QUrl &u) const;
+    Diapositiva *d();
+    Capa *c();
+    const Capa *c() const;
+    QSizeF natural(const Capa &capa) const;
+    Capa capaDe(const Medio &m);
+    static void mover(Capa &c, const QString &tipo, qint64 duracion);
+    static QString rutaDe(const QUrl &u);
+
+    Almacen m_almacen;
+    Miniaturas *m_miniaturas; // del motor de QML
+    Reproductor m_reproductor;
+    Proyecto m_p;
+    QString m_ruta;
+    QList<Proyecto> m_atras, m_adelante;
+    QString m_grupo;
+    QElapsedTimer m_relojGrupo;
+    bool m_modificado = false;
+    Modelo m_diapositivas, m_capas;
+    QHash<QString, std::pair<Diapositiva, int>> m_revisiones;
+    int m_actual = -1, m_capa = -1, m_estado = 0;
+    bool m_editando = true;
+    qint64 m_posicion = 0;
+    int m_perdidos = 0, m_importando = 0;
+    QSet<QString> m_idsPerdidos;
+    std::unique_ptr<HiloExportacion> m_exportacion;
+    double m_avance = 0;
+    QTimer m_autoguardado;
+    QString m_carpetaAuto;
+    bool m_hayRecuperacion = false;
+};
+
+} // namespace mf

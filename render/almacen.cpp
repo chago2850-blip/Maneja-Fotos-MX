@@ -45,7 +45,7 @@ QImage premultiplicadaLineal(const QImage &im)
 
 } // namespace
 
-QImage leerImagen(const QString &ruta, int lado)
+QImage leerImagen(const QString &ruta, int lado, bool lineal)
 {
     QImageReader r(ruta);
     r.setDecideFormatFromContent(true);
@@ -64,7 +64,7 @@ QImage leerImagen(const QString &ruta, int lado)
         im = im.convertedToColorSpace(QColorSpace(QColorSpace::SRgb), QImage::Format_RGBA8888);
     const bool alfa = im.hasAlphaChannel();
     im.convertTo(alfa ? QImage::Format_RGBA8888 : QImage::Format_RGBX8888);
-    return alfa ? premultiplicadaLineal(im) : im;
+    return alfa && lineal ? premultiplicadaLineal(im) : im;
 }
 
 // Lector de video de una capa. En la vista previa solo hay una lectura en curso;
@@ -313,6 +313,39 @@ void desenfocar(QImage &im, int radio)
 
 } // namespace
 
+static QImage pintar(const EstiloTexto &e, const Acomodo &a, double escala)
+{
+    const QSize px = (a.tamano * escala).toSize().expandedTo({1, 1});
+    auto trazar = [&](QImage &im, QColor color, double dy) {
+        QPainter p(&im);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(px.width() / a.tamano.width(), px.height() / a.tamano.height());
+        p.translate(0, dy);
+        p.fillPath(a.letras, color);
+    };
+    QImage im(px, QImage::Format_ARGB32_Premultiplied);
+    im.fill(Qt::transparent);
+    if (e.sombra) {
+        QImage sombra(px, QImage::Format_Alpha8);
+        sombra.fill(0);
+        trazar(sombra, Qt::black, a.margen * 0.16);
+        desenfocar(sombra, std::max(1, int(a.margen * 0.16 * escala)));
+        QImage negra(px, QImage::Format_ARGB32_Premultiplied);
+        negra.fill(QColor(0, 0, 0, 190));
+        negra.setAlphaChannel(sombra);
+        QPainter p(&im);
+        p.setOpacity(0.75);
+        p.drawImage(0, 0, negra);
+    }
+    trazar(im, e.color, 0);
+    return im;
+}
+
+QImage pintarTexto(const EstiloTexto &e, QSizeF lienzo, double escala)
+{
+    return pintar(e, acomodar(e, lienzo), escala);
+}
+
 QSizeF Almacen::medirTexto(const EstiloTexto &e, QSizeF lienzo)
 {
     return acomodar(e, lienzo).tamano * (lienzo.height() / altoReferencia);
@@ -339,29 +372,7 @@ Textura Almacen::texto(const EstiloTexto &e, QSizeF lienzo, double detalle)
             return it->t;
         }
     }
-    const QSize px = (a.tamano * escala).toSize().expandedTo({1, 1});
-    auto pintar = [&](QImage &im, QColor color, double dy) {
-        QPainter p(&im);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.scale(px.width() / a.tamano.width(), px.height() / a.tamano.height());
-        p.translate(0, dy);
-        p.fillPath(a.letras, color);
-    };
-    QImage im(px, QImage::Format_ARGB32_Premultiplied);
-    im.fill(Qt::transparent);
-    if (e.sombra) {
-        QImage sombra(px, QImage::Format_Alpha8);
-        sombra.fill(0);
-        pintar(sombra, Qt::black, a.margen * 0.16);
-        desenfocar(sombra, std::max(1, int(a.margen * 0.16 * escala)));
-        QImage negra(px, QImage::Format_ARGB32_Premultiplied);
-        negra.fill(QColor(0, 0, 0, 190));
-        negra.setAlphaChannel(sombra);
-        QPainter p(&im);
-        p.setOpacity(0.75);
-        p.drawImage(0, 0, negra);
-    }
-    pintar(im, e.color, 0);
+    QImage im = pintar(e, a, escala);
     im.convertTo(QImage::Format_RGBA8888);
     const QImage lineal = premultiplicadaLineal(im);
 

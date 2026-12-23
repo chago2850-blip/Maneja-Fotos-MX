@@ -8,10 +8,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-concurrency:
-  group: compilar-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -33,7 +29,7 @@ jobs:
           sudo apt-get install -y nasm ninja-build xvfb libgl-dev libegl-dev libopengl-dev libvulkan-dev \
             libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
             libxcb-xinerama0 libxcb-image0 libxcb-randr0 libxcb-render-util0 libgl1-mesa-dri libfuse2 librsvg2-bin
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: ff
         with:
           path: ffmpeg
@@ -41,7 +37,12 @@ jobs:
       - name: FFmpeg
         if: steps.ff.outputs.cache-hit != 'true'
         run: paquetes/ffmpeg/construir.sh linux ffmpeg
-      - uses: actions/cache@v6
+      - uses: actions/cache/save@v6
+        if: steps.ff.outputs.cache-hit != 'true'
+        with:
+          path: ffmpeg
+          key: ffmpeg-linux-${{ hashFiles('paquetes/ffmpeg/construir.sh') }}
+      - uses: actions/cache/restore@v6
         id: qt
         with:
           path: ~/Qt
@@ -49,6 +50,11 @@ jobs:
       - name: Qt
         if: steps.qt.outputs.cache-hit != 'true'
         run: pipx run --spec "$AQT" aqt install-qt linux desktop $QT linux_gcc_64 -m $MODULOS -O ~/Qt
+      - uses: actions/cache/save@v6
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: ~/Qt
+          key: qt-linux-${{ env.QT }}
       - name: Compilar
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/Qt/$QT/gcc_64 -DMFMX_FFMPEG=$PWD/ffmpeg -DCMAKE_INSTALL_PREFIX=/usr
@@ -74,7 +80,7 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: ff
         with:
           path: ffmpeg
@@ -83,7 +89,12 @@ jobs:
         if: steps.ff.outputs.cache-hit != 'true'
         shell: cmd
         run: paquetes\windows\ffmpeg.cmd "%CD%\ffmpeg"
-      - uses: actions/cache@v6
+      - uses: actions/cache/save@v6
+        if: steps.ff.outputs.cache-hit != 'true'
+        with:
+          path: ffmpeg
+          key: ffmpeg-windows-${{ hashFiles('paquetes/ffmpeg/construir.sh', 'paquetes/windows/ffmpeg.cmd') }}
+      - uses: actions/cache/restore@v6
         id: qt
         with:
           path: C:\Qt
@@ -92,6 +103,11 @@ jobs:
         if: steps.qt.outputs.cache-hit != 'true'
         shell: bash
         run: pipx run --spec "$AQT" aqt install-qt windows desktop $QT win64_msvc2022_64 -m $MODULOS -O 'C:\Qt'
+      - uses: actions/cache/save@v6
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: C:\Qt
+          key: qt-windows-${{ env.QT }}
       - name: Compilar
         shell: bash
         run: |
@@ -132,7 +148,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: brew install nasm ninja pkgconf
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: ff
         with:
           path: ffmpeg
@@ -140,7 +156,12 @@ jobs:
       - name: FFmpeg
         if: steps.ff.outputs.cache-hit != 'true'
         run: bash paquetes/ffmpeg/construir.sh macos ffmpeg
-      - uses: actions/cache@v6
+      - uses: actions/cache/save@v6
+        if: steps.ff.outputs.cache-hit != 'true'
+        with:
+          path: ffmpeg
+          key: ffmpeg-macos-${{ matrix.arq }}-${{ hashFiles('paquetes/ffmpeg/construir.sh') }}
+      - uses: actions/cache/restore@v6
         id: qt
         with:
           path: ~/Qt
@@ -148,6 +169,11 @@ jobs:
       - name: Qt
         if: steps.qt.outputs.cache-hit != 'true'
         run: pipx run --spec "$AQT" aqt install-qt mac desktop $QT clang_64 -m $MODULOS -O ~/Qt
+      - uses: actions/cache/save@v6
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: ~/Qt
+          key: qt-macos-${{ env.QT }}
       - name: Compilar
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/Qt/$QT/macos -DMFMX_FFMPEG=$PWD/ffmpeg \
@@ -180,7 +206,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       NDK: 30.0.16248370
-      PLATAFORMA: android-37
+      PLATAFORMA: android-37.0
       HERRAMIENTAS: 37.0.0
     steps:
       - uses: actions/checkout@v7
@@ -194,7 +220,7 @@ jobs:
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -E 'platforms;android-3[6-9]|build-tools;3[6-9]|ndk;(29|30)' | sort -u
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK" "platforms;$PLATAFORMA" "build-tools;$HERRAMIENTAS" > /dev/null
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: ff
         with:
           path: ffmpeg
@@ -202,7 +228,12 @@ jobs:
       - name: FFmpeg
         if: steps.ff.outputs.cache-hit != 'true'
         run: paquetes/ffmpeg/construir.sh android-${{ matrix.abi }} ffmpeg
-      - uses: actions/cache@v6
+      - uses: actions/cache/save@v6
+        if: steps.ff.outputs.cache-hit != 'true'
+        with:
+          path: ffmpeg
+          key: ffmpeg-android-${{ matrix.abi }}-${{ env.NDK }}-${{ hashFiles('paquetes/ffmpeg/construir.sh') }}
+      - uses: actions/cache/restore@v6
         id: qt
         with:
           path: ~/Qt
@@ -212,6 +243,11 @@ jobs:
         run: |
           pipx run --spec "$AQT" aqt install-qt linux desktop $QT linux_gcc_64 -m $MODULOS -O ~/Qt
           pipx run --spec "$AQT" aqt install-qt all_os android $QT ${{ matrix.kit }} -m $MODULOS -O ~/Qt
+      - uses: actions/cache/save@v6
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: ~/Qt
+          key: qt-android-${{ matrix.abi }}-${{ env.QT }}
       - name: Compilar
         run: |
           chmod +x ~/Qt/$QT/${{ matrix.kit }}/bin/*

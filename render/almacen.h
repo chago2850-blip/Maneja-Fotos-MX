@@ -55,6 +55,9 @@ private:
     QThreadPool m_hilos;
 };
 
-QImage leerImagen(const QString &ruta, int lado);
+// Con `lineal` devuelve el formato de Textura; sin él, una imagen común para QPainter.
+QImage leerImagen(const QString &ruta, int lado, bool lineal = true);
+// Dibuja un texto a `escala` píxeles por cada píxel de un lienzo de 1080 de alto.
+QImage pintarTexto(const EstiloTexto &e, QSizeF lienzo, double escala);
 
 } // namespace mf

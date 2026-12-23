@@ -1,0 +1,1092 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "editor.h"
+#include "medios/lectores.h"
+#include "nucleo/archivo.h"
+#include "render/compositor.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QPolygonF>
+#include <QSettings>
+#include <QStandardPaths>
+
+#include <cmath>
+
+namespace mf {
+
+static Editor *laInstancia = nullptr;
+
+Editor::Editor(QObject *padre) : QObject(padre), m_miniaturas(new Miniaturas)
+{
+    laInstancia = this;
+    m_carpetaAuto = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(m_carpetaAuto);
+    m_p = Proyecto::nuevo();
+    m_autoguardado.setSingleShot(true);
+    m_autoguardado.setInterval(4000);
+    connect(&m_autoguardado, &QTimer::timeout, this, &Editor::autoguardar);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
+        // Android puede cerrar la app en cuanto deja de verse.
+        if (movil() && s != Qt::ApplicationActive) {
+            pausar();
+            if (m_modificado)
+                autoguardar();
+        }
+    });
+    m_hayRecuperacion = QFileInfo::exists(m_carpetaAuto + QStringLiteral("/recuperacion.mfmx"));
+    refrescar();
+}
+
+Editor::~Editor()
+{
+    m_reproductor.detener();
+    laInstancia = nullptr;
+}
+
+Editor *Editor::create(QQmlEngine *motor, QJSEngine *)
+{
+    Editor *e = instancia();
+    QJSEngine::setObjectOwnership(e, QJSEngine::CppOwnership);
+    motor->addImageProvider(QStringLiteral("mini"), e->m_miniaturas); // el motor se queda con él
+    return e;
+}
+
+Editor *Editor::instancia() { return laInstancia; }
+
+bool Editor::movil()
+{
+#ifdef Q_OS_ANDROID
+    return true;
+#else
+    static const bool simular = qEnvironmentVariableIsSet("MFMX_MOVIL"); // para probar la interfaz táctil en escritorio
+    return simular;
+#endif
+}
+
+QString Editor::rutaDe(const QUrl &u) { return u.isLocalFile() ? u.toLocalFile() : u.toString(); }
+
+QString Editor::reloj(double s)
+{
+    const int decimas = int(std::floor(std::max(0.0, s) * 10 + 1e-6));
+    const int h = decimas / 36000, m = decimas / 600 % 60;
+    const QString resto = QStringLiteral("%1:%2.%3").arg(m, h ? 2 : 1, 10, QLatin1Char('0')).arg(decimas / 10 % 60, 2, 10, QLatin1Char('0')).arg(decimas % 10);
+    return h ? QStringLiteral("%1:%2").arg(h).arg(resto) : resto;
+}
+
+QString Editor::titulo() const
+{
+    return m_ruta.isEmpty() ? tr("Pase sin título") : QFileInfo(m_ruta).completeBaseName();
+}
+
+// ---------------------------------------------------------------- Listas para la interfaz
+
+QVariantList Editor::listaTransiciones()
+{
+    QVariantList r;
+    for (const TipoTransicion &t : mf::transiciones())
+        r.append(QVariantMap{{"id", QLatin1String(t.id)}, {"nombre", QCoreApplication::translate("Transiciones", t.nombre)}});
+    return r;
+}
+
+QVariantList Editor::listaMovimientos()
+{
+    auto m = [](const char *id, const QString &nombre) { return QVariantMap{{"id", QLatin1String(id)}, {"nombre", nombre}}; };
+    return {m("quieto", tr("Quieto")),        m("acercar", tr("Acercar")),         m("alejar", tr("Alejar")),
+            m("izquierda", tr("A la izquierda")), m("derecha", tr("A la derecha")), m("arriba", tr("Hacia arriba")),
+            m("abajo", tr("Hacia abajo")),    m("balanceo", tr("Balanceo")),       m("aparecer", tr("Aparecer"))};
+}
+
+QStringList Editor::fuentes()
+{
+    // Solo las incluidas: así un proyecto se ve igual en cualquier equipo.
+    return {"Bricolage Grotesque", "Figtree", "Fraunces", "Playfair Display", "Anton", "Caveat", "Pacifico"};
+}
+
+// ---------------------------------------------------------------- Cambios
+
+Diapositiva *Editor::d() { return m_actual >= 0 && m_actual < cuenta() ? &m_p.diapositivas[m_actual] : nullptr; }
+
+Capa *Editor::c()
+{
+    Diapositiva *x = d();
+    return x && m_capa >= 0 && m_capa < x->capas.size() ? &x->capas[m_capa] : nullptr;
+}
+
+const Capa *Editor::c() const
+{
+    if (m_actual < 0 || m_actual >= cuenta())
+        return nullptr;
+    const auto &capas = m_p.diapositivas.at(m_actual).capas;
+    return m_capa >= 0 && m_capa < capas.size() ? &capas.at(m_capa) : nullptr;
+}
+
+void Editor::tocar(const QString &grupo)
+{
+    // Arrastrar un control produce muchos cambios seguidos; se deshacen juntos.
+    const bool junto = !grupo.isEmpty() && grupo == m_grupo && m_relojGrupo.isValid() && m_relojGrupo.elapsed() < 900;
+    if (!junto) {
+        m_atras.append(m_p);
+        if (m_atras.size() > 300)
+            m_atras.removeFirst();
+    }
+    m_adelante.clear();
+    m_grupo = grupo;
+    m_relojGrupo.start();
+}
+
+void Editor::cambiado()
+{
+    m_modificado = true;
+    m_autoguardado.start();
+    refrescar();
+    emit archivoCambio();
+    if (m_reproductor.activo())
+        m_reproductor.iniciar(m_p, std::min(m_posicion, m_p.duracion()));
+}
+
+void Editor::refrescar()
+{
+    m_actual = std::clamp(m_actual, cuenta() ? 0 : -1, cuenta() - 1);
+    const int capas = m_actual < 0 ? 0 : int(m_p.diapositivas[m_actual].capas.size());
+    m_capa = std::clamp(m_capa, capas ? 0 : -1, capas - 1);
+    m_posicion = std::clamp<qint64>(m_posicion, 0, m_p.duracion());
+    m_miniaturas->fijar(m_p);
+
+    const QStringList faltan = mediosPerdidos(m_p);
+    m_idsPerdidos = QSet<QString>(faltan.begin(), faltan.end());
+    m_perdidos = int(faltan.size());
+
+    QHash<QString, QString> nombres;
+    for (const TipoTransicion &t : mf::transiciones())
+        nombres[QLatin1String(t.id)] = QCoreApplication::translate("Transiciones", t.nombre);
+    QList<Modelo::Fila> filas;
+    QHash<QString, std::pair<Diapositiva, int>> revisiones;
+    const QList<qint64> inicios = m_p.inicios();
+    for (int i = 0; i < cuenta(); ++i) {
+        const Diapositiva &x = m_p.diapositivas[i];
+        auto r = m_revisiones.value(x.id, {x, 0});
+        if (r.first != x)
+            r = {x, r.second + 1};
+        revisiones[x.id] = r;
+        bool falta = false, video = false;
+        for (const Capa &k : x.capas) {
+            falta |= m_idsPerdidos.contains(k.medio);
+            video |= k.tipo == TipoCapa::Video;
+        }
+        filas.append({x.id, {{"nombre", x.nombre},
+                             {"duracion", aSegundos(x.duracion)},
+                             {"inicio", aSegundos(inicios[i])},
+                             {"transicion", x.transicion.tipo},
+                             {"nombreTransicion", nombres.value(x.transicion.tipo, x.transicion.tipo)},
+                             {"solape", aSegundos(m_p.solape(i))},
+                             {"falta", falta},
+                             {"video", video},
+                             {"mini", QStringLiteral("image://mini/%1/%2-%3x%4-%5").arg(x.id).arg(r.second).arg(m_p.lienzo.width()).arg(m_p.lienzo.height()).arg(falta)}}});
+    }
+    m_revisiones = revisiones;
+    m_diapositivas.sincronizar(filas);
+
+    filas.clear();
+    if (m_actual >= 0) {
+        for (const Capa &k : m_p.diapositivas[m_actual].capas) {
+            const char *tipos[] = {"imagen", "video", "texto"};
+            QString nombre = k.nombre;
+            if (k.tipo == TipoCapa::Texto)
+                nombre = k.texto.contenido.simplified();
+            else if (const Medio *m = m_p.medio(k.medio); m && nombre.isEmpty())
+                nombre = QFileInfo(m->ruta).completeBaseName();
+            filas.append({k.id, {{"nombre", nombre}, {"tipo", QLatin1String(tipos[int(k.tipo)])}, {"visible", k.visible},
+                                 {"falta", m_idsPerdidos.contains(k.medio)}}});
+        }
+    }
+    m_capas.sincronizar(filas);
+
+    emit proyectoCambio();
+    emit seleccionCambio();
+    emit fichaCambio();
+    emit posicionCambio();
+    emit muestraCambio();
+}
+
+void Editor::deshacer()
+{
+    if (m_atras.isEmpty())
+        return;
+    m_adelante.append(m_p);
+    m_p = m_atras.takeLast();
+    m_grupo.clear();
+    cambiado();
+}
+
+void Editor::rehacer()
+{
+    if (m_adelante.isEmpty())
+        return;
+    m_atras.append(m_p);
+    m_p = m_adelante.takeLast();
+    m_grupo.clear();
+    cambiado();
+}
+
+// ---------------------------------------------------------------- Archivo
+
+void Editor::cargar(const Proyecto &p, const QString &ruta)
+{
+    pausar();
+    m_almacen.olvidarVideos();
+    m_p = p;
+    m_ruta = ruta;
+    m_atras.clear();
+    m_adelante.clear();
+    m_revisiones.clear();
+    m_modificado = false;
+    m_actual = m_capa = -1;
+    m_estado = 0;
+    m_posicion = 0;
+    m_editando = true;
+    m_autoguardado.stop();
+    refrescar();
+    emit archivoCambio();
+}
+
+void Editor::nuevo()
+{
+    descartarRecuperacion();
+    cargar(Proyecto::nuevo(), {});
+}
+
+bool Editor::abrir(const QUrl &archivo)
+{
+    const QString ruta = rutaDe(archivo);
+    QString error;
+    const auto p = abrirProyecto(ruta, &error);
+    if (!p) {
+        emit aviso(error, true);
+        return false;
+    }
+    descartarRecuperacion();
+    cargar(*p, ruta);
+    if (soloLectura())
+        emit aviso(tr("Este proyecto se hizo con una versión más nueva. Puedes verlo y exportarlo, pero no guardarlo."), true);
+    else if (m_perdidos)
+        emit aviso(tr("No se encontraron %n archivo(s) de este pase.", nullptr, m_perdidos), true);
+    return true;
+}
+
+bool Editor::guardar() { return !m_ruta.isEmpty() && guardarComo(m_ruta.startsWith(u"content:") ? QUrl(m_ruta) : QUrl::fromLocalFile(m_ruta)); }
+
+bool Editor::guardarComo(const QUrl &archivo)
+{
+    if (soloLectura()) {
+        emit aviso(tr("Este proyecto se hizo con una versión más nueva y no se puede guardar aquí."), true);
+        return false;
+    }
+    QString ruta = rutaDe(archivo);
+    if (!ruta.startsWith(u"content:") && QFileInfo(ruta).suffix().isEmpty())
+        ruta += QStringLiteral(".mfmx");
+    QString error;
+    if (!guardarProyecto(m_p, ruta, &error)) {
+        emit aviso(error, true);
+        return false;
+    }
+    m_ruta = ruta;
+    m_modificado = false;
+    descartarRecuperacion();
+    emit archivoCambio();
+    return true;
+}
+
+void Editor::autoguardar()
+{
+    m_autoguardado.stop();
+    if (soloLectura())
+        return;
+    QString error;
+    if (guardarProyecto(m_p, m_carpetaAuto + QStringLiteral("/recuperacion.mfmx"), &error))
+        QSettings().setValue("recuperacion/ruta", m_ruta);
+    else
+        qWarning("Autoguardado: %s", qPrintable(error));
+}
+
+void Editor::recuperar()
+{
+    QString error;
+    const auto p = abrirProyecto(m_carpetaAuto + QStringLiteral("/recuperacion.mfmx"), &error);
+    m_hayRecuperacion = false;
+    if (!p) {
+        emit aviso(error, true);
+        emit archivoCambio();
+        return;
+    }
+    cargar(*p, QSettings().value("recuperacion/ruta").toString());
+    m_modificado = true;
+    emit archivoCambio();
+}
+
+void Editor::descartarRecuperacion()
+{
+    m_autoguardado.stop();
+    QFile::remove(m_carpetaAuto + QStringLiteral("/recuperacion.mfmx"));
+    if (m_hayRecuperacion) {
+        m_hayRecuperacion = false;
+        emit archivoCambio();
+    }
+}
+
+// ---------------------------------------------------------------- Importar
+
+// Los archivos de Android llegan como content:// y el permiso se pierde al cerrar la app,
+// así que se copian a su carpeta privada.
+QString Editor::traerALaApp(const QUrl &u) const
+{
+    if (u.isLocalFile())
+        return QFileInfo(u.toLocalFile()).absoluteFilePath();
+    QFile de(u.toString());
+    if (!de.open(QIODevice::ReadOnly))
+        return {};
+    const QString carpeta = m_carpetaAuto + QStringLiteral("/medios");
+    QDir().mkpath(carpeta);
+    QString nombre = QFileInfo(u.toString()).fileName();
+    nombre.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]")), QStringLiteral("_"));
+    QFile a(carpeta + u'/' + nuevoId() + u'-' + nombre);
+    if (!a.open(QIODevice::WriteOnly))
+        return {};
+    while (true) {
+        const QByteArray trozo = de.read(1 << 20);
+        if (trozo.isEmpty())
+            break;
+        if (a.write(trozo) != trozo.size()) {
+            a.remove();
+            return {};
+        }
+    }
+    return a.fileName();
+}
+
+void Editor::leerArchivos(const QList<QUrl> &archivos, const std::function<void(const QList<Medio> &)> &alTerminar)
+{
+    if (archivos.isEmpty())
+        return;
+    m_importando += int(archivos.size());
+    emit importacionCambio();
+    QThreadPool::globalInstance()->start([this, archivos, alTerminar] {
+        QList<Medio> medios;
+        QStringList errores;
+        for (const QUrl &u : archivos) {
+            QString error;
+            const QString ruta = traerALaApp(u);
+            if (ruta.isEmpty())
+                errores.append(tr("No se pudo leer %1").arg(u.fileName()));
+            else if (const auto m = analizarMedio(ruta, &error))
+                medios.append(*m);
+            else
+                errores.append(error);
+            QMetaObject::invokeMethod(this, [this] {
+                --m_importando;
+                emit importacionCambio();
+            });
+        }
+        QMetaObject::invokeMethod(this, [this, medios, errores, alTerminar] {
+            if (!medios.isEmpty())
+                alTerminar(medios);
+            if (!errores.isEmpty())
+                emit aviso(errores.size() == 1 ? errores.first()
+                                               : tr("%1 archivos no se pudieron usar. El primero: %2").arg(errores.size()).arg(errores.first()), true);
+        });
+    });
+}
+
+Capa Editor::capaDe(const Medio &m)
+{
+    // El mismo archivo usado varias veces se registra una sola.
+    QString id = m.id;
+    bool existe = false;
+    for (const Medio &otro : std::as_const(m_p.medios)) {
+        if (otro.ruta == m.ruta && otro.huella == m.huella) {
+            id = otro.id;
+            existe = true;
+        }
+    }
+    if (!existe)
+        m_p.medios.append(m);
+    Capa c;
+    c.id = nuevoId();
+    c.medio = id;
+    c.tipo = m.tipo == TipoMedio::Video ? TipoCapa::Video : TipoCapa::Imagen;
+    return c;
+}
+
+void Editor::importar(const QList<QUrl> &archivos)
+{
+    if (archivos.size() == 1 && archivos.first().path().endsWith(u".mfmx", Qt::CaseInsensitive)) {
+        abrir(archivos.first());
+        return;
+    }
+    leerArchivos(archivos, [this](const QList<Medio> &medios) {
+        tocar();
+        const int primera = cuenta();
+        for (const Medio &m : medios) {
+            if (m.tipo == TipoMedio::Audio) {
+                PistaAudio a;
+                a.id = nuevoId();
+                a.medio = capaDe(m).medio;
+                m_p.audio = {a};
+                continue;
+            }
+            Diapositiva n;
+            n.id = nuevoId();
+            n.nombre = QFileInfo(m.ruta).completeBaseName();
+            if (m.tipo == TipoMedio::Video)
+                n.duracion = std::max<qint64>(baseTiempo / 2, m.duracion);
+            n.capas.append(capaDe(m));
+            m_p.diapositivas.append(n);
+        }
+        if (cuenta() > primera) {
+            m_actual = primera;
+            m_capa = 0;
+            m_posicion = m_p.inicio(primera) + m_p.solape(primera);
+        }
+        cambiado();
+    });
+}
+
+void Editor::importarCapas(const QList<QUrl> &archivos)
+{
+    leerArchivos(archivos, [this](const QList<Medio> &medios) {
+        if (!d())
+            return;
+        tocar();
+        for (const Medio &m : medios) {
+            if (m.tipo == TipoMedio::Audio)
+                continue;
+            Capa k = capaDe(m);
+            k.encaje = Encaje::Contener;
+            k.escala.fijar(0.6);
+            d()->capas.append(k);
+        }
+        m_capa = int(d()->capas.size()) - 1;
+        cambiado();
+    });
+}
+
+void Editor::importarMusica(const QUrl &archivo)
+{
+    leerArchivos({archivo}, [this](const QList<Medio> &medios) {
+        const Medio &m = medios.first();
+        if (!m.tieneAudio) {
+            emit aviso(tr("Ese archivo no tiene sonido."), true);
+            return;
+        }
+        tocar();
+        PistaAudio a = m_p.audio.value(0);
+        if (a.id.isEmpty())
+            a.id = nuevoId();
+        a.medio = capaDe(m).medio;
+        a.entrada = 0;
+        m_p.audio = {a};
+        cambiado();
+    });
+}
+
+void Editor::buscarPerdidos(const QUrl &carpeta)
+{
+    tocar();
+    const int n = mf::buscarPerdidos(m_p, rutaDe(carpeta));
+    if (!n) {
+        m_atras.removeLast();
+        emit aviso(tr("En esa carpeta no están los archivos que faltan."), true);
+        return;
+    }
+    m_almacen.olvidarVideos();
+    cambiado();
+    emit aviso(m_perdidos ? tr("Se encontraron %1; aún faltan %2.").arg(n).arg(m_perdidos) : tr("Se encontraron todos los archivos."), m_perdidos > 0);
+}
+
+// ---------------------------------------------------------------- Selección y tiempo
+
+std::pair<Proyecto, qint64> Editor::muestra() const
+{
+    if (!m_editando || m_actual < 0)
+        return {m_p, m_posicion};
+    Proyecto p = m_p;
+    p.diapositivas = {m_p.diapositivas[m_actual]};
+    return {p, m_estado ? p.diapositivas[0].duracion - 1 : 0};
+}
+
+void Editor::elegirDiapositiva(int i)
+{
+    if (i < 0 || i >= cuenta())
+        return;
+    pausar();
+    m_editando = true;
+    if (i != m_actual) {
+        m_actual = i;
+        m_capa = int(m_p.diapositivas[i].capas.size()) - 1;
+        m_estado = 0;
+    }
+    m_posicion = m_p.inicio(i) + m_p.solape(i);
+    refrescar();
+}
+
+void Editor::elegirCapa(int i)
+{
+    if (i == m_capa && m_editando)
+        return;
+    pausar();
+    m_editando = true;
+    m_capa = i;
+    refrescar();
+}
+
+void Editor::fijarEstado(int e)
+{
+    pausar();
+    m_estado = e ? 1 : 0;
+    m_editando = true;
+    emit fichaCambio();
+    emit muestraCambio();
+}
+
+void Editor::reproducir()
+{
+    if (!cuenta())
+        return;
+    if (m_posicion >= m_p.duracion() - 1)
+        m_posicion = 0;
+    m_editando = false;
+    m_reproductor.iniciar(m_p, m_posicion);
+    emit reproduccionCambio();
+    emit muestraCambio();
+}
+
+void Editor::pausar()
+{
+    if (!m_reproductor.activo())
+        return;
+    m_reproductor.detener();
+    emit reproduccionCambio();
+}
+
+void Editor::irA(double segundos)
+{
+    const bool sonaba = m_reproductor.activo();
+    m_posicion = std::clamp<qint64>(desdeSegundos(segundos), 0, m_p.duracion());
+    m_editando = false;
+    if (sonaba)
+        m_reproductor.iniciar(m_p, m_posicion);
+    const Instante i = m_p.en(m_posicion);
+    if (const int cual = i.b >= 0 && i.avance > 0.5 ? i.b : i.a; cual >= 0 && cual != m_actual) {
+        m_actual = cual;
+        m_capa = int(m_p.diapositivas[cual].capas.size()) - 1;
+        refrescar();
+    }
+    emit posicionCambio();
+    emit muestraCambio();
+}
+
+void Editor::latir()
+{
+    if (!m_reproductor.activo())
+        return;
+    m_posicion = m_reproductor.posicion();
+    if (m_posicion >= m_p.duracion()) {
+        m_posicion = m_p.duracion();
+        pausar();
+    }
+    const Instante i = m_p.en(m_posicion);
+    if (const int cual = i.b >= 0 && i.avance > 0.5 ? i.b : i.a; cual != m_actual) {
+        m_actual = cual;
+        m_capa = int(m_p.diapositivas[cual].capas.size()) - 1;
+        refrescar();
+        return;
+    }
+    emit posicionCambio();
+    emit muestraCambio();
+}
+
+// ---------------------------------------------------------------- Diapositivas
+
+QVariantMap Editor::diapositiva() const
+{
+    if (m_actual < 0 || m_actual >= cuenta())
+        return {};
+    const Diapositiva &x = m_p.diapositivas[m_actual];
+    return {{"nombre", x.nombre},
+            {"duracion", aSegundos(x.duracion)},
+            {"fondo", x.fondo},
+            {"transicion", x.transicion.tipo},
+            {"duracionTransicion", aSegundos(x.transicion.duracion)},
+            {"solape", aSegundos(m_p.solape(m_actual))}};
+}
+
+void Editor::cambiarDiapositiva(const QString &campo, const QVariant &valor)
+{
+    Diapositiva *x = d();
+    if (!x)
+        return;
+    tocar(x->id + campo);
+    if (campo == u"duracion")
+        x->cambiarDuracion(desdeSegundos(valor.toDouble()));
+    else if (campo == u"fondo")
+        x->fondo = valor.value<QColor>();
+    else if (campo == u"transicion")
+        x->transicion.tipo = valor.toString();
+    else if (campo == u"duracionTransicion")
+        x->transicion.duracion = desdeSegundos(std::max(0.0, valor.toDouble()));
+    else if (campo == u"nombre")
+        x->nombre = valor.toString();
+    cambiado();
+}
+
+void Editor::aplicarATodas(const QString &campo)
+{
+    const Diapositiva *x = d();
+    if (!x)
+        return;
+    tocar();
+    const Diapositiva modelo = *x;
+    for (Diapositiva &o : m_p.diapositivas) {
+        if (campo == u"transicion") {
+            o.transicion.tipo = modelo.transicion.tipo;
+            o.transicion.duracion = modelo.transicion.duracion;
+        } else if (campo == u"duracion") {
+            // Una diapositiva con video dura lo que dura su video.
+            const bool video = std::any_of(o.capas.cbegin(), o.capas.cend(), [](const Capa &k) { return k.tipo == TipoCapa::Video; });
+            if (!video)
+                o.cambiarDuracion(modelo.duracion);
+        } else if (campo == u"fondo") {
+            o.fondo = modelo.fondo;
+        }
+    }
+    cambiado();
+}
+
+void Editor::agregarDiapositiva()
+{
+    tocar();
+    Diapositiva n;
+    n.id = nuevoId();
+    n.nombre = tr("Diapositiva");
+    n.fondo = QColor(0x3A, 0x10, 0x29);
+    m_actual = std::min(m_actual + 1, cuenta());
+    m_p.diapositivas.insert(m_actual, n);
+    m_capa = -1;
+    m_editando = true;
+    m_posicion = m_p.inicio(m_actual) + m_p.solape(m_actual);
+    cambiado();
+}
+
+void Editor::duplicarDiapositiva()
+{
+    if (!d())
+        return;
+    tocar();
+    Diapositiva n = *d();
+    n.id = nuevoId();
+    for (Capa &k : n.capas)
+        k.id = nuevoId();
+    m_p.diapositivas.insert(++m_actual, n);
+    m_editando = true;
+    m_posicion = m_p.inicio(m_actual) + m_p.solape(m_actual);
+    cambiado();
+}
+
+void Editor::quitarDiapositiva()
+{
+    if (!d())
+        return;
+    tocar();
+    m_p.diapositivas.removeAt(m_actual);
+    m_actual = std::min(m_actual, cuenta() - 1);
+    m_capa = m_actual < 0 ? -1 : int(m_p.diapositivas[m_actual].capas.size()) - 1;
+    m_posicion = m_actual < 0 ? 0 : m_p.inicio(m_actual) + m_p.solape(m_actual);
+    m_editando = true;
+    cambiado();
+}
+
+void Editor::moverDiapositiva(int de, int a)
+{
+    if (de == a || de < 0 || a < 0 || de >= cuenta() || a >= cuenta())
+        return;
+    tocar(QStringLiteral("orden") + m_p.diapositivas[de].id);
+    m_p.diapositivas.move(de, a);
+    m_actual = a;
+    m_posicion = m_p.inicio(a) + m_p.solape(a);
+    cambiado();
+}
+
+// ---------------------------------------------------------------- Capas
+
+QSizeF Editor::natural(const Capa &k) const
+{
+    if (k.tipo == TipoCapa::Texto)
+        return Almacen::medirTexto(k.texto, m_p.lienzo);
+    const Medio *m = m_p.medio(k.medio);
+    return m ? QSizeF(m->tamano) : QSizeF();
+}
+
+QVariantMap Editor::capa() const
+{
+    const Capa *k = c();
+    if (!k)
+        return {};
+    auto v = [this](const Animable &a) { return m_estado ? a.final() : a.inicial(); };
+    const bool animada = k->x.animado() || k->y.animado() || k->escala.animado() || k->giro.animado() || k->opacidad.animado();
+    const Medio *m = m_p.medio(k->medio);
+    return {{"tipo", int(k->tipo)},
+            {"x", v(k->x)},
+            {"y", v(k->y)},
+            {"escala", v(k->escala)},
+            {"giro", v(k->giro)},
+            {"opacidad", v(k->opacidad)},
+            {"animada", animada},
+            {"cubrir", k->encaje == Encaje::Cubrir},
+            {"visible", k->visible},
+            {"recorte", k->recorte},
+            {"texto", k->texto.contenido},
+            {"fuente", k->texto.fuente},
+            {"tamano", k->texto.tamano},
+            {"color", k->texto.color},
+            {"alineacion", k->texto.alineacion},
+            {"negrita", k->texto.negrita},
+            {"cursiva", k->texto.cursiva},
+            {"sombra", k->texto.sombra},
+            {"entrada", aSegundos(k->entrada)},
+            {"salida", aSegundos(k->salida > 0 || !m ? k->salida : m->duracion)},
+            {"largo", m ? aSegundos(m->duracion) : 0.0},
+            {"volumen", k->volumen},
+            {"silencio", k->silencio},
+            {"conSonido", m && m->tieneAudio}};
+}
+
+void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
+{
+    Capa *k = c();
+    if (!k)
+        return;
+    tocar(k->id + campo);
+    m_editando = true;
+    auto poner = [&](Animable &a, double v) {
+        if (!std::isfinite(v))
+            return;
+        if (!a.animado())
+            a.fijar(v);
+        else if (m_estado)
+            a.fijarFinal(v);
+        else
+            a.fijarInicial(v);
+    };
+    const double n = valor.toDouble();
+    if (campo == u"x") poner(k->x, n);
+    else if (campo == u"y") poner(k->y, n);
+    else if (campo == u"escala") poner(k->escala, std::max(0.01, n));
+    else if (campo == u"giro") poner(k->giro, n);
+    else if (campo == u"opacidad") poner(k->opacidad, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"animada") {
+        const qint64 dura = d()->duracion;
+        k->cadaAnimable([&](Animable &a) {
+            if (!valor.toBool())
+                a.fijar(m_estado ? a.final() : a.inicial());
+            else if (!a.animado())
+                a.animar(a.inicial(), a.inicial(), dura);
+        });
+    }
+    else if (campo == u"cubrir") k->encaje = valor.toBool() ? Encaje::Cubrir : Encaje::Contener;
+    else if (campo == u"visible") k->visible = valor.toBool();
+    else if (campo == u"recorte") {
+        const QRectF r = valor.toRectF().intersected(QRectF(0, 0, 1, 1));
+        if (r.width() > 0.01 && r.height() > 0.01)
+            k->recorte = r;
+    }
+    else if (campo == u"texto") k->texto.contenido = valor.toString();
+    else if (campo == u"fuente") k->texto.fuente = valor.toString();
+    else if (campo == u"tamano") k->texto.tamano = std::clamp(n, 0.005, 2.0);
+    else if (campo == u"color") k->texto.color = valor.value<QColor>();
+    else if (campo == u"alineacion") k->texto.alineacion = valor.toInt();
+    else if (campo == u"negrita") k->texto.negrita = valor.toBool();
+    else if (campo == u"cursiva") k->texto.cursiva = valor.toBool();
+    else if (campo == u"sombra") k->texto.sombra = valor.toBool();
+    else if (campo == u"entrada" || campo == u"salida") {
+        const Medio *m = m_p.medio(k->medio);
+        const qint64 largo = m ? m->duracion : 0;
+        const qint64 minimo = baseTiempo / 5;
+        const qint64 fin = k->salida > 0 ? k->salida : largo;
+        if (campo == u"entrada")
+            k->entrada = std::clamp<qint64>(desdeSegundos(n), 0, std::max<qint64>(0, fin - minimo));
+        else
+            k->salida = std::clamp<qint64>(desdeSegundos(n), k->entrada + minimo, std::max(largo, k->entrada + minimo));
+        // El video recortado manda en la duración de su diapositiva.
+        if (d()->capas.first().id == k->id)
+            d()->cambiarDuracion((k->salida > 0 ? k->salida : largo) - k->entrada);
+    }
+    else if (campo == u"volumen") k->volumen = std::clamp(n, 0.0, 4.0);
+    else if (campo == u"silencio") k->silencio = valor.toBool();
+    cambiado();
+}
+
+void Editor::moverYEscalar(double x, double y, double escala, double giro)
+{
+    Capa *k = c();
+    if (!k)
+        return;
+    tocar(k->id + QStringLiteral("arrastre"));
+    auto poner = [&](Animable &a, double v) {
+        if (!a.animado())
+            a.fijar(v);
+        else if (m_estado)
+            a.fijarFinal(v);
+        else
+            a.fijarInicial(v);
+    };
+    poner(k->x, x);
+    poner(k->y, y);
+    poner(k->escala, std::max(0.01, escala));
+    poner(k->giro, giro);
+    cambiado();
+}
+
+void Editor::agregarTexto(const QString &contenido)
+{
+    if (!d())
+        agregarDiapositiva();
+    tocar();
+    Capa k;
+    k.id = nuevoId();
+    k.tipo = TipoCapa::Texto;
+    k.texto.contenido = contenido;
+    d()->capas.append(k);
+    m_capa = int(d()->capas.size()) - 1;
+    m_editando = true;
+    cambiado();
+}
+
+void Editor::quitarCapa()
+{
+    if (!c())
+        return;
+    tocar();
+    d()->capas.removeAt(m_capa);
+    m_capa = std::min(m_capa, int(d()->capas.size()) - 1);
+    cambiado();
+}
+
+void Editor::moverCapa(int de, int a)
+{
+    Diapositiva *x = d();
+    if (!x || de == a || de < 0 || a < 0 || de >= x->capas.size() || a >= x->capas.size())
+        return;
+    tocar(QStringLiteral("capas") + x->capas[de].id);
+    x->capas.move(de, a);
+    m_capa = a;
+    cambiado();
+}
+
+void Editor::mover(Capa &k, const QString &tipo, qint64 dura)
+{
+    const double e = k.escala.inicial(), x = k.x.inicial(), y = k.y.inicial(), g = k.giro.inicial();
+    k.cadaAnimable([](Animable &a) { a.fijar(a.inicial()); });
+    k.opacidad.fijar(std::max(k.opacidad.inicial(), tipo == u"aparecer" ? 1.0 : 0.0));
+    if (k.opacidad.inicial() <= 0)
+        k.opacidad.fijar(1);
+    // Al desplazarse, una foto a pantalla completa crece lo justo para no descubrir el fondo.
+    constexpr double paso = 0.05;
+    const double amplia = k.tipo != TipoCapa::Texto && k.encaje == Encaje::Cubrir ? std::max(e, 1 + 2 * paso) : e;
+    if (tipo == u"acercar") {
+        k.escala.animar(e, e * 1.15, dura);
+    } else if (tipo == u"alejar") {
+        k.escala.animar(e * 1.15, e, dura);
+    } else if (tipo == u"izquierda" || tipo == u"derecha") {
+        const double s = tipo == u"izquierda" ? 1 : -1;
+        k.escala.fijar(amplia);
+        k.x.animar(x + s * paso, x - s * paso, dura);
+    } else if (tipo == u"arriba" || tipo == u"abajo") {
+        const double s = tipo == u"arriba" ? 1 : -1;
+        k.escala.fijar(amplia);
+        k.y.animar(y + s * paso, y - s * paso, dura);
+    } else if (tipo == u"balanceo") {
+        k.escala.fijar(k.tipo == TipoCapa::Texto ? e : std::max(e, 1.14));
+        k.giro.animar(g - 2, g + 2, dura);
+    } else if (tipo == u"aparecer") {
+        const qint64 cuarto = std::min(dura / 3, baseTiempo);
+        k.opacidad = Animable(QList<Clave>{{0, 0}, {cuarto, 1}, {dura, 1}});
+    }
+}
+
+void Editor::aplicarMovimiento(const QString &tipo)
+{
+    if (!c())
+        return;
+    tocar();
+    mover(*c(), tipo, d()->duracion);
+    m_estado = 0;
+    m_editando = true;
+    cambiado();
+}
+
+void Editor::movimientoATodas(const QString &tipo)
+{
+    tocar();
+    // «variado» alterna movimientos para que el pase no se sienta repetitivo.
+    static const char *const ciclo[] = {"acercar", "izquierda", "alejar", "derecha", "arriba"};
+    int n = 0;
+    for (Diapositiva &x : m_p.diapositivas)
+        if (!x.capas.isEmpty() && x.capas.first().tipo == TipoCapa::Imagen)
+            mover(x.capas.first(), tipo == u"variado" ? QLatin1String(ciclo[n++ % 5]) : tipo, x.duracion);
+    cambiado();
+}
+
+QVariantList Editor::contorno(int i) const
+{
+    if (!m_editando || m_actual < 0 || i < 0 || i >= m_p.diapositivas[m_actual].capas.size())
+        return {};
+    const Diapositiva &x = m_p.diapositivas[m_actual];
+    const QSizeF n = natural(x.capas[i]);
+    if (n.isEmpty())
+        return {};
+    const QTransform t = transformar(x.capas[i], m_estado ? x.duracion - 1 : 0, n, m_p.lienzo);
+    QVariantList r;
+    for (const QPointF &p : {QPointF(0, 0), QPointF(1, 0), QPointF(1, 1), QPointF(0, 1)}) {
+        const QPointF q = t.map(p);
+        r.append(QPointF(q.x() / m_p.lienzo.width(), q.y() / m_p.lienzo.height()));
+    }
+    return r;
+}
+
+int Editor::capaEn(double px, double py) const
+{
+    if (m_actual < 0)
+        return -1;
+    for (int i = int(m_p.diapositivas[m_actual].capas.size()) - 1; i >= 0; --i) {
+        QPolygonF f;
+        for (const QVariant &v : contorno(i))
+            f << v.toPointF();
+        if (m_p.diapositivas[m_actual].capas[i].visible && f.containsPoint({px, py}, Qt::WindingFill))
+            return i;
+    }
+    return -1;
+}
+
+// ---------------------------------------------------------------- Música y lienzo
+
+QVariantMap Editor::musica() const
+{
+    if (m_p.audio.isEmpty())
+        return {};
+    const PistaAudio &a = m_p.audio.first();
+    const Medio *m = m_p.medio(a.medio);
+    return {{"nombre", m ? QFileInfo(m->ruta).completeBaseName() : QString()},
+            {"duracion", m ? aSegundos(m->duracion - a.entrada) : 0.0},
+            {"largo", m ? aSegundos(m->duracion) : 0.0},
+            {"entrada", aSegundos(a.entrada)},
+            {"volumen", a.volumen},
+            {"subida", aSegundos(a.subida)},
+            {"bajada", aSegundos(a.bajada)},
+            {"repetir", a.repetir},
+            {"falta", m_idsPerdidos.contains(a.medio)}};
+}
+
+void Editor::cambiarMusica(const QString &campo, const QVariant &valor)
+{
+    if (m_p.audio.isEmpty())
+        return;
+    tocar(QStringLiteral("musica") + campo);
+    PistaAudio &a = m_p.audio.first();
+    const qint64 t = desdeSegundos(std::max(0.0, valor.toDouble()));
+    if (campo == u"volumen") a.volumen = std::clamp(valor.toDouble(), 0.0, 4.0);
+    else if (campo == u"subida") a.subida = t;
+    else if (campo == u"bajada") a.bajada = t;
+    else if (campo == u"entrada") a.entrada = t;
+    else if (campo == u"repetir") a.repetir = valor.toBool();
+    cambiado();
+}
+
+void Editor::quitarMusica()
+{
+    if (m_p.audio.isEmpty())
+        return;
+    tocar();
+    m_p.audio.clear();
+    cambiado();
+}
+
+void Editor::ajustarAMusica()
+{
+    const QVariantMap m = musica();
+    if (m.isEmpty())
+        return;
+    tocar();
+    if (!m_p.ajustarDuracion(desdeSegundos(m["duracion"].toDouble()))) {
+        m_p = m_atras.takeLast();
+        emit aviso(tr("La canción es demasiado corta para tantas diapositivas."), true);
+        return;
+    }
+    cambiado();
+}
+
+void Editor::cambiarLienzo(int ancho, int alto)
+{
+    if (ancho < 16 || alto < 16 || QSize(ancho, alto) == m_p.lienzo)
+        return;
+    tocar();
+    m_p.lienzo = {ancho & ~1, alto & ~1};
+    cambiado();
+}
+
+void Editor::cambiarCuadros(int num, int den)
+{
+    if (num < 1 || den < 1)
+        return;
+    tocar();
+    m_p.cuadrosNum = num;
+    m_p.cuadrosDen = den;
+    cambiado();
+}
+
+// ---------------------------------------------------------------- Exportar
+
+void Editor::exportar(const QUrl &archivo, int alto, int calidad)
+{
+    if (m_exportacion || !cuenta())
+        return;
+    if (m_perdidos) {
+        emit aviso(tr("Faltan archivos en este pase. Búscalos antes de exportar."), true);
+        return;
+    }
+    pausar();
+    QString ruta = rutaDe(archivo);
+    if (!ruta.startsWith(u"content:") && QFileInfo(ruta).suffix().isEmpty())
+        ruta += QStringLiteral(".mp4");
+    AjustesVideo a;
+    // `alto` se refiere al lado menor, para que 1080 signifique lo mismo en vertical.
+    const double f = double(alto) / std::min(m_p.lienzo.width(), m_p.lienzo.height());
+    a.tamano = QSize(int(std::lround(m_p.lienzo.width() * f / 2)) * 2, int(std::lround(m_p.lienzo.height() * f / 2)) * 2);
+    a.calidad = calidad;
+    a.preferirEquipo = movil();
+    m_avance = 0;
+    m_exportacion = std::make_unique<HiloExportacion>(m_p, ruta, a);
+    connect(m_exportacion.get(), &HiloExportacion::avance, this, [this](double v) {
+        m_avance = v;
+        emit exportacionCambio();
+    });
+    connect(m_exportacion.get(), &QThread::finished, this, [this, ruta] {
+        const ResultadoExportacion r = m_exportacion->resultado;
+        m_exportacion.reset();
+        emit exportacionCambio();
+        if (r.bien)
+            emit exportacionLista(ruta.startsWith(u"content:") ? QUrl(ruta) : QUrl::fromLocalFile(ruta));
+        else if (!r.cancelada)
+            emit aviso(tr("No se pudo exportar: %1").arg(r.error), true);
+    });
+    m_exportacion->start(QThread::LowPriority);
+    emit exportacionCambio();
+}
+
+void Editor::cancelarExportacion()
+{
+    if (m_exportacion)
+        m_exportacion->cancelar();
+}
+
+} // namespace mf
