@@ -4,6 +4,7 @@ include(${CMAKE_SOURCE_DIR}/app/recursos.cmake)
 
 qt_add_executable(prueba_nucleo prueba_nucleo.cpp)
 target_link_libraries(prueba_nucleo PRIVATE motor Qt6::Test)
+target_compile_definitions(prueba_nucleo PRIVATE DATOS="${CMAKE_CURRENT_SOURCE_DIR}/datos")
 add_test(NAME nucleo COMMAND prueba_nucleo -o -,txt)
 
 qt_add_executable(prueba_pase prueba_pase.cpp ${CMAKE_SOURCE_DIR}/app/autoprueba.cpp)

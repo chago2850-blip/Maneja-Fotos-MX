@@ -6,11 +6,12 @@ layout(location = 0) out vec4 color;
 layout(std140, binding = 0) uniform U {
     mat4 matriz;
     vec4 zona;  // x: proporción ancho/alto, y: 1 si las texturas están de cabeza
-    vec4 datos; // x: avance 0..1, y: tipo
+    vec4 datos; // x: avance 0..1, y: tipo, z: 1 si hay marca encima
     vec4 medida;
 };
 layout(binding = 1) uniform sampler2D ta;
 layout(binding = 2) uniform sampler2D tb;
+layout(binding = 3) uniform sampler2D marca; // luz lineal, con alfa premultiplicado
 
 const float PI = 3.14159265;
 
@@ -123,6 +124,10 @@ void main()
     else if (tipo == 5) c = oleaje(p);
     else if (tipo == 6) c = acercamiento(p);
     else c = fundido(p);
+    if (datos.z > 0.5) {
+        vec4 m = texture(marca, lugar(v));
+        c = m.rgb + c * (1.0 - m.a);
+    }
     // Un grano menor que un nivel de color, para que los degradados suaves no salgan en franjas.
     float grano = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     color = vec4(aSrgb(c) + grano / 255.0, 1.0);

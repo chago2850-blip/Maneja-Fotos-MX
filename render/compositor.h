@@ -70,7 +70,7 @@ private:
     };
 
     void preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino);
-    std::vector<Paso> capas(QRhiResourceUpdateBatch *u, const Proyecto &p, int i, qint64 t, QSizeF lienzo);
+    std::vector<Paso> capas(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, qint64 t, QSizeF lienzo);
     std::vector<Dibujo> capa(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, const Capa &c, qint64 t,
                              QSizeF lienzo);
     void crearLienzo(int i, QSize tamano);

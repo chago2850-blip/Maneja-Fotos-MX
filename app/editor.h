@@ -48,6 +48,7 @@ class Editor : public QObject {
     Q_PROPERTY(bool editando READ editando NOTIFY muestraCambio)
     Q_PROPERTY(double instante READ instante WRITE fijarInstante NOTIFY fichaCambio)
     Q_PROPERTY(bool hayAspecto READ hayAspecto NOTIFY fichaCambio)
+    Q_PROPERTY(QVariantMap marca READ marca NOTIFY fichaCambio)
     Q_PROPERTY(QVariantList curvas READ listaCurvas CONSTANT)
     Q_PROPERTY(int perdidos READ perdidos NOTIFY proyectoCambio)
     Q_PROPERTY(int importando READ importando NOTIFY importacionCambio)
@@ -83,6 +84,7 @@ public:
     int capaActual() const { return m_capa; }
     QVariantMap diapositiva() const;
     QVariantMap capa() const;
+    QVariantMap marca() const;
     QVariantMap musica() const; // la pista elegida
     QVariantList pistas() const;
     int pistaActual() const;
@@ -164,6 +166,9 @@ public:
     Q_INVOKABLE void quitarPuntoVolumen(int i);
     Q_INVOKABLE void quitarMusica();
     Q_INVOKABLE void ajustarAMusica();
+    Q_INVOKABLE void importarMarca(const QUrl &archivo);
+    Q_INVOKABLE void cambiarMarca(const QString &campo, double valor); // lugar, tamano, margen u opacidad
+    Q_INVOKABLE void quitarMarca();
     Q_INVOKABLE void cambiarLienzo(int ancho, int alto);
     Q_INVOKABLE void cambiarCuadros(int num, int den);
 
@@ -173,6 +178,9 @@ public:
     Q_INVOKABLE void latir(); // una vez por cuadro de pantalla mientras se reproduce
 
     Q_INVOKABLE void exportar(const QUrl &archivo, int alto, int calidad);
+    // `destino` es una carpeta, o un ZIP en Android.
+    Q_INVOKABLE void exportarImagenes(const QUrl &destino, int alto, const QString &formato);
+    Q_INVOKABLE void exportarRespaldo(const QUrl &archivo);
     Q_INVOKABLE void cancelarExportacion();
 
     // Esquinas de una capa en fracciones del lienzo, para los controles en pantalla.
@@ -191,7 +199,7 @@ signals:
     void importacionCambio();
     void exportacionCambio();
     void aviso(const QString &texto, bool problema);
-    void exportacionLista(const QUrl &archivo);
+    void exportacionLista(const QUrl &archivo, const QString &tipo); // video, imagenes o respaldo
 
 private:
     // Guarda el estado para deshacer, antes de un cambio. Los datos quedan compartidos con el
@@ -232,6 +240,9 @@ private:
     qint64 m_posicion = 0;
     int m_perdidos = 0, m_importando = 0;
     QSet<QString> m_idsPerdidos;
+    void iniciarExportacion(const QString &ruta, const QString &tipo, HiloExportacion::Trabajo trabajo);
+    QSize tamanoPara(int alto) const; // `alto` es el lado menor, para que 1080 signifique lo mismo en vertical
+    void abrirRespaldo(const QString &ruta);
     std::unique_ptr<HiloExportacion> m_exportacion;
     double m_avance = 0;
     QTimer m_autoguardado;

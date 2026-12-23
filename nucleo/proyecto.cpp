@@ -526,6 +526,46 @@ static QJsonObject aJson(const Capa &c)
     return o;
 }
 
+QSet<QString> Proyecto::mediosEnUso() const
+{
+    QSet<QString> r{marca.medio};
+    for (const Diapositiva &d : diapositivas)
+        for (const Capa &c : d.capas)
+            r.insert(c.medio);
+    for (const PistaAudio &a : audio)
+        r.insert(a.medio);
+    return r;
+}
+
+Diapositiva Proyecto::capaDeMarca() const
+{
+    Diapositiva d;
+    const Medio *m = medio(marca.medio);
+    if (!m || m->tamano.isEmpty())
+        return d;
+    Capa c;
+    c.tipo = m->tipo == TipoMedio::Video ? TipoCapa::Video : TipoCapa::Imagen;
+    c.medio = m->id;
+    c.encaje = Encaje::Contener;
+    const QSizeF cabe = QSizeF(m->tamano).scaled(lienzo, Qt::KeepAspectRatio);
+    // Una marca muy alta tampoco pasa de la mitad del alto.
+    const double e = std::min(marca.tamano * lienzo.width() / cabe.width(), 0.5 * lienzo.height() / cabe.height());
+    const double margenPx = marca.margen * std::min(lienzo.width(), lienzo.height());
+    c.escala.fijar(e);
+    c.x.fijar((marca.lugar % 3 - 1) * (0.5 - (cabe.width() * e / 2 + margenPx) / lienzo.width()));
+    c.y.fijar((marca.lugar / 3 - 1) * (0.5 - (cabe.height() * e / 2 + margenPx) / lienzo.height()));
+    c.opacidad.fijar(marca.opacidad);
+    d.capas.append(c);
+    return d;
+}
+
+qint64 Proyecto::momentoDe(int i) const
+{
+    const qint64 a = inicio(i) + solape(i);
+    const qint64 b = inicio(i) + diapositivas[i].duracion - (i + 1 < diapositivas.size() ? solape(i + 1) : 0);
+    return (a + b) / 2;
+}
+
 QJsonObject Proyecto::aJson(const QString &carpeta) const
 {
     QJsonObject o = extra;
@@ -580,6 +620,17 @@ QJsonObject Proyecto::aJson(const QString &carpeta) const
         ja.append(x);
     }
     o["audio"] = ja;
+    if (marca.medio.isEmpty()) {
+        o.remove("marca");
+    } else {
+        QJsonObject x = marca.extra;
+        x["medio"] = marca.medio;
+        x["lugar"] = marca.lugar;
+        x["tamano"] = marca.tamano;
+        x["margen"] = marca.margen;
+        x["opacidad"] = marca.opacidad;
+        o["marca"] = x;
+    }
     return o;
 }
 
@@ -724,6 +775,14 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
         a.bajada = tiempo(v["bajada"], 3 * baseTiempo);
         a.repetir = v["repetir"].toBool();
         p.audio.append(a);
+    }
+    if (const QJsonValue v = j["marca"]; v.isObject()) {
+        p.marca.extra = v.toObject();
+        p.marca.medio = v["medio"].toString();
+        p.marca.lugar = std::clamp(v["lugar"].toInt(8), 0, 8);
+        p.marca.tamano = std::clamp(finito(v["tamano"], 0.15), 0.01, 1.0);
+        p.marca.margen = std::clamp(finito(v["margen"], 0.03), 0.0, 0.5);
+        p.marca.opacidad = std::clamp(finito(v["opacidad"], 0.7), 0.0, 1.0);
     }
     return p;
 }

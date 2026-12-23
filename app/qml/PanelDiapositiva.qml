@@ -4,8 +4,11 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: raiz
+    signal pedirMarca()
     readonly property var ficha: Editor.diapositiva
     readonly property bool hay: ficha.duracion !== undefined
+    readonly property var marca: Editor.marca
+    readonly property bool conMarca: marca.nombre !== undefined
     spacing: 8
 
     Rotulo {
@@ -67,6 +70,43 @@ ColumnLayout {
             Boton { text: qsTr("Variado"); Layout.fillWidth: true; onClicked: Editor.movimientoATodas("variado") }
             Boton { text: qsTr("Acercar"); Layout.fillWidth: true; onClicked: Editor.movimientoATodas("acercar") }
             Boton { text: qsTr("Quieto"); Layout.fillWidth: true; onClicked: Editor.movimientoATodas("quieto") }
+        }
+
+        Seccion { text: qsTr("Tu marca o logotipo") }
+        Rotulo {
+            visible: !raiz.conMarca
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: qsTr("Es opcional y se ve en todo el pase. La app nunca agrega una marca propia.")
+        }
+        Boton { icono: "foto"; text: raiz.conMarca ? qsTr("Cambiar imagen") : qsTr("Elegir imagen"); Layout.fillWidth: true; onClicked: raiz.pedirMarca() }
+        ColumnLayout {
+            visible: raiz.conMarca
+            Layout.fillWidth: true
+            spacing: 8
+            Grid {
+                Layout.alignment: Qt.AlignHCenter
+                columns: 3
+                spacing: 4
+                Repeater {
+                    model: [qsTr("Arriba a la izquierda"), qsTr("Arriba al centro"), qsTr("Arriba a la derecha"),
+                            qsTr("A la izquierda"), qsTr("Al centro"), qsTr("A la derecha"),
+                            qsTr("Abajo a la izquierda"), qsTr("Abajo al centro"), qsTr("Abajo a la derecha")]
+                    Boton {
+                        required property string modelData
+                        required property int index
+                        width: Tema.tactil ? 64 : 48
+                        height: Tema.tactil ? 44 : 28
+                        ayuda: modelData
+                        checked: raiz.marca.lugar === index
+                        onClicked: Editor.cambiarMarca("lugar", index)
+                    }
+                }
+            }
+            Deslizador { nombre: qsTr("Tamaño"); valor: raiz.marca.tamano ?? 0.15; de: 0.02; a: 1; factor: 100; unidad: "%"; neutro: 0.15; onCambio: v => Editor.cambiarMarca("tamano", v) }
+            Deslizador { nombre: qsTr("Distancia a la orilla"); valor: raiz.marca.margen ?? 0.03; a: 0.2; factor: 100; decimales: 1; unidad: "%"; neutro: 0.03; onCambio: v => Editor.cambiarMarca("margen", v) }
+            Deslizador { nombre: qsTr("Opacidad"); valor: raiz.marca.opacidad ?? 0.7; factor: 100; unidad: "%"; neutro: 0.7; onCambio: v => Editor.cambiarMarca("opacidad", v) }
+            Boton { icono: "borrar"; text: qsTr("Quitar marca"); Layout.fillWidth: true; onClicked: Editor.quitarMarca() }
         }
     }
 }

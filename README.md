@@ -10,20 +10,23 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 
 ## Qué hace
 
-- Importa fotos (JPEG, PNG, WebP, GIF, TIFF, BMP), videos y música, también arrastrándolos a la ventana.
-- Cada diapositiva puede llevar varias capas de foto, video y texto, con posición, escala, giro, recorte y opacidad.
-- Movimiento entre un estado inicial y uno final, con ajustes listos para usar.
+- Importa fotos (JPEG, PNG, WebP, HEIC, GIF, TIFF, BMP), videos y música, también arrastrándolos a la ventana.
+- Cada diapositiva puede llevar varias capas de foto, video y texto, con posición, escala, giro, perspectiva, recorte y opacidad.
+- Color y luz, desenfoque, viñeta, bordes, sombras, formas, máscaras, grupos y 18 modos de fusión.
+- Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
 - Seis transiciones propias: fundido, barrido suave, papel picado, biombo, oleaje y acercamiento.
-- Música con entrada y salida suaves, y ajuste del pase a la duración de la canción.
+- Varias pistas de música, con forma de onda, volumen por puntos, y bajada automática cuando suena un video.
+- Tu propia marca o logotipo, si quieres.
 - Formatos horizontal, vertical, cuadrado y otros.
 - Deshacer y rehacer, recuperación automática y búsqueda de archivos perdidos.
+- Exporta imágenes, y respaldos en ZIP con las fotos, videos y música del pase para llevarlo a otro equipo.
 - Exporta MP4 (H.264 y AAC) de 720p a 8K, hasta donde lo permita el equipo, a 24, 25, 30, 50 o 60 cuadros por segundo.
 
 La vista previa y la exportación usan el mismo motor, así que el video sale como se ve en pantalla.
 
 ## Instalar
 
-Los paquetes de cada cambio están en la pestaña [Actions](../../actions/workflows/compilar.yml), al final de cada ejecución.
+Descarga el archivo de tu sistema en la [página de descargas](../../releases).
 Todavía no llevan firma de pago, por lo que el sistema mostrará una advertencia:
 
 | Sistema | Archivo | Qué hacer |

@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 
 #include <QtCore/private/qzipreader_p.h>
@@ -18,6 +19,7 @@ namespace mf {
 namespace {
 constexpr qint64 jsonMaximo = 256 * 1024 * 1024;
 const QString nombreJson = QStringLiteral("proyecto.json");
+const QString nombrePase = QStringLiteral("pase.mfmx");
 
 QString tr(const char *s) { return QCoreApplication::translate("Archivo", s); }
 
@@ -80,6 +82,77 @@ std::optional<Proyecto> abrirProyecto(const QString &ruta, QString *error)
         return Proyecto::deJson(d.object(), carpetaDe(ruta), error);
     }
     return falla(tr("El archivo no es un proyecto de Maneja-Fotos-MX."));
+}
+
+bool guardarRespaldo(const Proyecto &p, QIODevice *a, const std::function<bool(double)> &avance, QString *error)
+{
+    Proyecto copia = p;
+    const QSet<QString> usados = p.mediosEnUso();
+    copia.medios.removeIf([&](const Medio &m) { return !usados.contains(m.id); });
+    qint64 total = 0, van = 0;
+    for (const Medio &m : std::as_const(copia.medios))
+        total += 2 * QFileInfo(m.ruta).size(); // cada archivo se lee dos veces
+    const AvanceCopia sumar = [&](qint64 n) { return avance(double(van += n) / std::max<qint64>(1, total)); };
+
+    EscritorZip zip(a);
+    for (qsizetype i = 0; i < copia.medios.size(); ++i) {
+        Medio &m = copia.medios[i];
+        const QString nombre = QStringLiteral("medios/%1-%2").arg(i + 1, 3, 10, QLatin1Char('0')).arg(QFileInfo(m.ruta).fileName());
+        if (!zip.agregarArchivo(nombre, m.ruta, sumar)) {
+            if (error)
+                *error = tr("No se pudo copiar %1 al respaldo.").arg(QFileInfo(m.ruta).fileName());
+            return false;
+        }
+        m.ruta = nombre;
+    }
+    QBuffer memoria;
+    memoria.open(QIODevice::WriteOnly);
+    {
+        QZipWriter pase(&memoria);
+        pase.addFile(nombreJson, QJsonDocument(copia.aJson()).toJson());
+        pase.close();
+    }
+    if (zip.agregar(nombrePase, memoria.data()) && zip.cerrar())
+        return true;
+    if (error)
+        *error = tr("No se pudo guardar el respaldo: %1").arg(a->errorString());
+    return false;
+}
+
+static bool contienePase(const LectorZip &zip)
+{
+    const auto &e = zip.entradas();
+    return zip.valido() && std::any_of(e.begin(), e.end(), [](const auto &x) { return x.nombre == nombrePase; });
+}
+
+bool esRespaldo(const QString &ruta)
+{
+    QFile f(ruta);
+    return f.open(QIODevice::ReadOnly) && contienePase(LectorZip(&f));
+}
+
+QString restaurarRespaldo(QIODevice *de, const QString &carpeta, QString *error)
+{
+    auto falla = [&](const QString &m) {
+        if (error)
+            *error = m;
+        return QString();
+    };
+    LectorZip zip(de);
+    if (!contienePase(zip))
+        return falla(tr("El archivo no es un respaldo de Maneja-Fotos-MX."));
+    if (!QDir().mkpath(carpeta + QStringLiteral("/medios")))
+        return falla(tr("No se pudo crear la carpeta del respaldo."));
+    // Solo se escriben el pase y archivos sueltos de «medios»: ningún nombre puede salirse de la carpeta.
+    static const QRegularExpression permitido(QStringLiteral("^medios/[^/\\\\:]+$"));
+    for (const LectorZip::Entrada &e : zip.entradas()) {
+        if (e.nombre != nombrePase && (!permitido.match(e.nombre).hasMatch() || e.nombre.endsWith(u"/..")))
+            continue;
+        QFile f(carpeta + u'/' + e.nombre);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly) || !zip.extraer(e, &f, {}) || !f.flush())
+            return falla(tr("El respaldo está dañado o no hay espacio: no se pudo recuperar %1.").arg(e.nombre));
+    }
+    return carpeta + u'/' + nombrePase;
 }
 
 QString huellaDe(const QString &ruta)

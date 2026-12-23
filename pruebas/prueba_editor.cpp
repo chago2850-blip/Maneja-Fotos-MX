@@ -257,6 +257,55 @@ private slots:
         QCOMPARE(e.pistas().size(), 1);
     }
 
+    void imagenesMarcaYRespaldo()
+    {
+        Editor e(nullptr);
+        e.importar({m_fotos[0], m_fotos[1]});
+        QVERIFY(esperarImportacion(e, 2));
+        const QString logo = m_dir.filePath("logo.png");
+        QImage im(100, 100, QImage::Format_ARGB32);
+        im.fill(QColor(0, 0, 255));
+        QVERIFY(im.save(logo));
+        e.importarMarca(QUrl::fromLocalFile(logo));
+        QTRY_COMPARE(e.marca()["nombre"].toString(), "logo.png");
+        e.cambiarMarca("opacidad", 1);
+        e.cambiarMarca("lugar", 2);
+
+        QSignalSpy lista(&e, &Editor::exportacionLista);
+        QVERIFY(QDir(m_dir.path()).mkpath("salida"));
+        e.exportarImagenes(QUrl::fromLocalFile(m_dir.filePath("salida")), 360, "png");
+        QVERIFY(lista.wait(30000));
+        const QString carpeta = lista.first()[0].toUrl().toLocalFile();
+        QCOMPARE(QDir(carpeta).entryList(QDir::Files), QStringList({"001.png", "002.png"}));
+        for (int i = 0; i < 2; ++i) {
+            const QImage r(carpeta + QStringLiteral("/00%1.png").arg(i + 1));
+            QCOMPARE(r.size(), QSize(640, 360));
+            QVERIFY(std::abs(r.pixelColor(320, 180).hsvHue() - i * 80) <= 2);
+            // La marca está arriba a la derecha, a la distancia pedida de la orilla.
+            QVERIFY(r.pixelColor(581, 58).blue() > 250 && r.pixelColor(581, 58).red() < 5);
+            QVERIFY(r.pixelColor(635, 5).blue() < 250);
+        }
+
+        // El respaldo lleva todo: se abre aunque los originales ya no estén.
+        const QString zip = m_dir.filePath("mi respaldo.zip");
+        lista.clear();
+        e.exportarRespaldo(QUrl::fromLocalFile(zip));
+        QVERIFY(lista.wait(10000));
+        const QString otra = m_dir.filePath("otra");
+        QVERIFY(QDir().mkpath(otra));
+        QVERIFY(QFile::rename(zip, otra + "/viaje.zip"));
+        Editor r(nullptr);
+        QVERIFY(r.abrir(QUrl::fromLocalFile(otra + "/viaje.zip")));
+        QVERIFY(esperarImportacion(r, 2));
+        QCOMPARE(r.perdidos(), 0);
+        QCOMPARE(r.proyecto().medios.size(), 3);
+        for (const Medio &m : r.proyecto().medios) {
+            QVERIFY(m.ruta.startsWith(QFileInfo(otra).absoluteFilePath() + "/viaje/medios/"));
+            QCOMPARE(huellaDe(m.ruta), m.huella);
+        }
+        QCOMPARE(r.marca()["lugar"].toInt(), 2);
+    }
+
     void archivoInservible()
     {
         QFile f(m_dir.filePath("nota.jpg"));

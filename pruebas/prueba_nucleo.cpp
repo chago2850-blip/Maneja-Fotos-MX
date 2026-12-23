@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "medios/lectores.h"
 #include "nucleo/archivo.h"
+#include "nucleo/zip.h"
 
 #include <QJsonArray>
 #include <QtTest>
@@ -222,6 +224,75 @@ private slots:
         QCOMPARE(mediosPerdidos(p).size(), 1);
         QCOMPARE(buscarPerdidos(p, dir.path()), 1);
         QVERIFY(mediosPerdidos(p).isEmpty());
+    }
+
+    void zip()
+    {
+        QBuffer b;
+        QVERIFY(b.open(QIODevice::ReadWrite));
+        EscritorZip z(&b);
+        QVERIFY(z.agregar(QStringLiteral("ñandú.txt"), "hola"));
+        QVERIFY(z.agregar(QStringLiteral("vacío"), {}));
+        QVERIFY(z.cerrar());
+        LectorZip l(&b);
+        QVERIFY(l.valido());
+        QCOMPARE(l.entradas().size(), 2);
+        QCOMPARE(l.entradas()[0].nombre, QStringLiteral("ñandú.txt"));
+        QBuffer a;
+        QVERIFY(a.open(QIODevice::WriteOnly));
+        QVERIFY(l.extraer(l.entradas()[0], &a, {}));
+        QCOMPARE(a.data(), QByteArray("hola"));
+
+        // Un byte cambiado se nota, y un archivo cortado no se abre.
+        b.buffer()[b.data().indexOf("hola")] = 'H';
+        QVERIFY(!l.extraer(l.entradas()[0], &a, {}));
+        QBuffer cortado;
+        cortado.setData(b.data().first(b.size() - 30));
+        QVERIFY(cortado.open(QIODevice::ReadOnly));
+        QVERIFY(!LectorZip(&cortado).valido());
+    }
+
+    void respaldoNoSaleDeSuCarpeta()
+    {
+        QTemporaryDir dir;
+        QBuffer b;
+        QVERIFY(b.open(QIODevice::ReadWrite));
+        EscritorZip z(&b);
+        for (const char *n : {"pase.mfmx", "../fuera", "medios/../../fuera", "medios/..", "medios/a\\b", "/fuera", "medios/bien.jpg"})
+            QVERIFY(z.agregar(QString::fromLatin1(n), "x"));
+        QVERIFY(z.cerrar());
+        QString error;
+        QCOMPARE(restaurarRespaldo(&b, dir.filePath("a/b"), &error), dir.filePath("a/b/pase.mfmx"));
+        QCOMPARE(QDir(dir.filePath("a/b/medios")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"bien.jpg"});
+        QCOMPARE(QDir(dir.filePath("a/b")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList({"medios", "pase.mfmx"}));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"a"});
+        QCOMPARE(QDir(dir.filePath("a")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"b"});
+    }
+
+    void fotosHeic()
+    {
+        // Una foto de 160×96 con tres colores: rojo arriba a la izquierda, azul debajo y verde a la derecha.
+        const QString ruta = QStringLiteral(DATOS "/colores.heic"), girada = QStringLiteral(DATOS "/colores-girados.heic");
+        QString error;
+        const auto m = analizarMedio(ruta, &error);
+        QVERIFY2(m, qPrintable(error));
+        QCOMPARE(m->tipo, TipoMedio::Imagen);
+        QCOMPARE(m->tamano, QSize(160, 96));
+        auto parecido = [](QColor a, QColor b) {
+            return std::abs(a.red() - b.red()) < 8 && std::abs(a.green() - b.green()) < 8 && std::abs(a.blue() - b.blue()) < 8;
+        };
+        const QColor rojo(200, 30, 40), verde(30, 170, 60), azul(40, 60, 200);
+        const QImage im = leerHeif(ruta);
+        QVERIFY(parecido(im.pixelColor(30, 20), rojo));
+        QVERIFY(parecido(im.pixelColor(30, 75), azul));
+        QVERIFY(parecido(im.pixelColor(120, 50), verde));
+        // Tomada con el teléfono de lado: un cuarto de vuelta a la derecha.
+        const QImage g = leerHeif(girada);
+        QCOMPARE(g.size(), QSize(96, 160));
+        QVERIFY(parecido(g.pixelColor(75, 30), rojo));
+        QVERIFY(parecido(g.pixelColor(20, 30), azul));
+        QVERIFY(parecido(g.pixelColor(48, 120), verde));
+        QCOMPARE(analizarMedio(girada, &error)->tamano, QSize(96, 160));
     }
 };
 

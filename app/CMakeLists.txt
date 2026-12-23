@@ -27,10 +27,12 @@ qt_add_qml_module(maneja-fotos-mx
         qml/Cuadro.qml
         qml/Deslizador.qml
         qml/DialogoExportar.qml
+        qml/DialogoImagenes.qml
         qml/Escenario.qml
         qml/Icono.qml
         qml/Interruptor.qml
         qml/MenuApp.qml
+        qml/OpcionMenu.qml
         qml/PanelCapa.qml
         qml/PanelDiapositiva.qml
         qml/PanelMusica.qml

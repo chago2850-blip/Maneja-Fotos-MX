@@ -3,9 +3,14 @@
 #include "compositor.h"
 #include "medios/ff.h"
 #include "medios/mezclador.h"
+#include "nucleo/archivo.h"
 
+#include <QBuffer>
+#include <QColorSpace>
 #include <QCoreApplication>
 #include <QFile>
+#include <QImageWriter>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 #include <rhi/qrhi_platform.h>
@@ -183,8 +188,95 @@ ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, const Ajus
     return r;
 }
 
-HiloExportacion::HiloExportacion(const Proyecto &p, const QString &ruta, const AjustesVideo &a, QObject *padre)
-    : QThread(padre), m_proyecto(p), m_ruta(ruta), m_ajustes(a), m_superficie(superficieOculta())
+// Escribe en un archivo que solo aparece completo; un content:// se escribe directamente.
+static void escribirArchivo(const QString &ruta, const std::function<void(QIODevice *)> &llenar)
+{
+    if (ruta.startsWith(u"content:")) {
+        QFile f(ruta);
+        if (!f.open(QIODevice::WriteOnly))
+            throw ff::Error("No se pudo escribir en el lugar elegido");
+        llenar(&f);
+        if (!f.flush())
+            throw ff::Error("No se pudo escribir en el lugar elegido");
+        return;
+    }
+    QSaveFile f(ruta);
+    if (!f.open(QIODevice::WriteOnly))
+        throw ff::Error("No se pudo escribir en el lugar elegido");
+    llenar(&f);
+    if (!f.commit())
+        throw ff::Error("No se pudo escribir en el lugar elegido");
+}
+
+ResultadoExportacion exportarImagenes(const Proyecto &p, const QString &ruta, const AjustesImagenes &ajustes,
+                                      QOffscreenSurface *superficie, const std::function<bool(double)> &avance)
+{
+    ResultadoExportacion r;
+    try {
+        if (p.diapositivas.isEmpty())
+            throw ff::Error("El pase no tiene diapositivas");
+        Almacen almacen;
+        Dibujante dibujante(superficie, &almacen, ajustes.tamano);
+        r.motor = dibujante.motor();
+        const int n = int(p.diapositivas.size());
+        // Entrega cada imagen ya codificada. Devuelve falso si se canceló.
+        auto todas = [&](const std::function<bool(const QString &, const QByteArray &)> &guardar) {
+            for (int i = 0; i < n; ++i) {
+                QImage im = dibujante.imagen(p, p.momentoDe(i));
+                im.setColorSpace(QColorSpace(QColorSpace::SRgb));
+                QBuffer b;
+                b.open(QIODevice::WriteOnly);
+                QImageWriter w(&b, ajustes.formato.toLatin1());
+                if (ajustes.formato == u"jpg")
+                    w.setQuality(ajustes.calidad);
+                const QString nombre = QStringLiteral("%1.%2").arg(i + 1, 3, 10, QLatin1Char('0')).arg(ajustes.formato);
+                if (!w.write(im) || !guardar(nombre, b.data()))
+                    throw ff::Error("No se pudo escribir en el lugar elegido");
+                ++r.cuadros;
+                if (!avance(double(i + 1) / n))
+                    return false;
+            }
+            return true;
+        };
+        if (ruta.startsWith(u"content:") || ruta.endsWith(u".zip", Qt::CaseInsensitive)) {
+            escribirArchivo(ruta, [&](QIODevice *f) {
+                EscritorZip zip(f);
+                r.cancelada = !todas([&](const QString &nombre, const QByteArray &b) { return zip.agregar(nombre, b); });
+                if (r.cancelada || !zip.cerrar())
+                    throw ff::Error("No se pudo escribir en el lugar elegido");
+            });
+        } else {
+            r.cancelada = !todas([&](const QString &nombre, const QByteArray &b) {
+                QFile f(ruta + u'/' + nombre);
+                return f.open(QIODevice::WriteOnly) && f.write(b) == b.size() && f.flush();
+            });
+        }
+        r.bien = !r.cancelada;
+    } catch (const std::exception &e) {
+        r.error = QString::fromUtf8(e.what());
+    }
+    return r;
+}
+
+ResultadoExportacion exportarRespaldo(const Proyecto &p, const QString &ruta, const std::function<bool(double)> &avance)
+{
+    ResultadoExportacion r;
+    try {
+        escribirArchivo(ruta, [&](QIODevice *f) {
+            QString error;
+            const bool bien = guardarRespaldo(p, f, [&](double v) { return !(r.cancelada = !avance(v)); }, &error);
+            if (!bien)
+                throw ff::Error(error.toStdString());
+        });
+        r.bien = true;
+    } catch (const std::exception &e) {
+        r.error = QString::fromUtf8(e.what());
+    }
+    return r;
+}
+
+HiloExportacion::HiloExportacion(Trabajo t, QObject *padre)
+    : QThread(padre), m_trabajo(std::move(t)), m_superficie(superficieOculta())
 {
 }
 
@@ -197,7 +289,7 @@ HiloExportacion::~HiloExportacion()
 void HiloExportacion::run()
 {
     double previo = -1;
-    resultado = exportar(m_proyecto, m_ruta, m_ajustes, m_superficie.get(), [&](double f) {
+    resultado = m_trabajo(m_superficie.get(), [&](double f) {
         if (f - previo >= 0.002 || f >= 1) {
             previo = f;
             emit avance(f);

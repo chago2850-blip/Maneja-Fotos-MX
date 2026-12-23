@@ -5,11 +5,14 @@
 
 #include <QColorSpace>
 #include <QCoreApplication>
+#include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QTransform>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <vector>
 
 namespace mf {
@@ -49,14 +52,18 @@ static AVStream *mejorPista(AVFormatContext *f, AVMediaType tipo)
 }
 
 // Giro de la cámara, en múltiplos de 90 grados en el sentido de las manecillas.
-static int giroDe(const AVStream *s)
+static int giroDe(const AVPacketSideData *datos, int cuantos)
 {
-    const AVPacketSideData *l = av_packet_side_data_get(s->codecpar->coded_side_data, s->codecpar->nb_coded_side_data,
-                                                        AV_PKT_DATA_DISPLAYMATRIX);
+    const AVPacketSideData *l = av_packet_side_data_get(datos, cuantos, AV_PKT_DATA_DISPLAYMATRIX);
     if (!l || l->size < 9 * sizeof(int32_t))
         return 0;
     const double g = av_display_rotation_get(reinterpret_cast<const int32_t *>(l->data));
     return std::isnan(g) ? 0 : ((int(std::lround(-g / 90)) % 4) + 4) % 4 * 90;
+}
+
+static int giroDe(const AVStream *s)
+{
+    return giroDe(s->codecpar->coded_side_data, s->codecpar->nb_coded_side_data);
 }
 
 static QSize tamanoVisible(AVFormatContext *f, AVStream *s)
@@ -66,6 +73,132 @@ static QSize tamanoVisible(AVFormatContext *f, AVStream *s)
     if (p.num > 0 && p.den > 0)
         t.setWidth(int(av_rescale(t.width(), p.num, p.den)));
     return giroDe(s) % 180 ? t.transposed() : t;
+}
+
+bool esHeif(const QString &ruta)
+{
+    QFile f(ruta);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray b = f.read(12);
+    static const QList<QByteArray> marcas{"heic", "heix", "heim", "heis", "mif1", "avif"};
+    return b.mid(4, 4) == "ftyp" && marcas.contains(b.mid(8, 4));
+}
+
+// Decodifica la única imagen que trae cada pista.
+static void leerImagenes(AVFormatContext *f, const std::vector<int> &pistas,
+                         const std::function<void(int, const AVFrame *)> &usar)
+{
+    std::vector<Codec> codecs(f->nb_streams);
+    for (unsigned i = 0; i < f->nb_streams; ++i)
+        f->streams[i]->discard = AVDISCARD_ALL;
+    for (int i : pistas) {
+        f->streams[i]->discard = AVDISCARD_DEFAULT;
+        codecs[i] = abrirDecodificador(f->streams[i], 1);
+    }
+    const Paquete paquete(av_packet_alloc());
+    const Cuadro cuadro(av_frame_alloc());
+    size_t faltan = pistas.size();
+    while (faltan && av_read_frame(f, paquete.get()) >= 0) {
+        Codec &c = codecs[paquete->stream_index];
+        if (c) {
+            revisar(avcodec_send_packet(c.get(), paquete.get()), "La foto está dañada");
+            avcodec_send_packet(c.get(), nullptr);
+            revisar(avcodec_receive_frame(c.get(), cuadro.get()), "La foto está dañada");
+            usar(paquete->stream_index, cuadro.get());
+            c.reset();
+            --faltan;
+        }
+        av_packet_unref(paquete.get());
+    }
+    if (faltan)
+        throw Error("La foto está incompleta");
+}
+
+static QColorSpace colorDeIcc(const uint8_t *datos, size_t n)
+{
+    return QColorSpace::fromIccProfile(QByteArray(reinterpret_cast<const char *>(datos), qsizetype(n)));
+}
+
+QImage leerHeif(const QString &ruta, QString *error)
+{
+    try {
+        const Entrada f = abrir(ruta);
+        // Los teléfonos parten la foto en mosaicos; la foto completa se describe aparte.
+        const AVStreamGroup *grupo = nullptr;
+        for (unsigned i = 0; i < f->nb_stream_groups; ++i) {
+            const AVStreamGroup *g = f->stream_groups[i];
+            if (g->type == AV_STREAM_GROUP_PARAMS_TILE_GRID && (!grupo || g->disposition & AV_DISPOSITION_DEFAULT))
+                grupo = g;
+        }
+        const AVStreamGroupTileGrid *mosaico = grupo ? grupo->params.tile_grid : nullptr;
+        std::vector<int> pistas;
+        QSize total;
+        QRect visible;
+        const AVPacketSideData *datos;
+        int cuantos;
+        if (mosaico) {
+            for (unsigned k = 0; k < mosaico->nb_tiles; ++k)
+                pistas.push_back(grupo->streams[mosaico->offsets[k].idx]->index);
+            std::sort(pistas.begin(), pistas.end());
+            pistas.erase(std::unique(pistas.begin(), pistas.end()), pistas.end());
+            total = {mosaico->coded_width, mosaico->coded_height};
+            visible = {mosaico->horizontal_offset, mosaico->vertical_offset, mosaico->width, mosaico->height};
+            datos = mosaico->coded_side_data;
+            cuantos = mosaico->nb_coded_side_data;
+        } else {
+            const AVStream *s = mejorPista(f.get(), AVMEDIA_TYPE_VIDEO);
+            if (!s)
+                throw Error("El archivo no tiene una foto");
+            pistas.push_back(s->index);
+            total = {s->codecpar->width, s->codecpar->height};
+            visible = QRect(QPoint(), total);
+            datos = s->codecpar->coded_side_data;
+            cuantos = s->codecpar->nb_coded_side_data;
+        }
+        QImage im(total, QImage::Format_RGBX8888);
+        if (im.isNull())
+            throw Error("La foto no cabe en la memoria de este equipo");
+        im.fill(Qt::black);
+        QColorSpace color;
+        if (const auto *icc = av_packet_side_data_get(datos, cuantos, AV_PKT_DATA_ICC_PROFILE))
+            color = colorDeIcc(icc->data, icc->size);
+        leerImagenes(f.get(), pistas, [&](int pista, const AVFrame *c) {
+            if (const auto *icc = av_frame_get_side_data(c, AV_FRAME_DATA_ICC_PROFILE); icc && !color.isValid())
+                color = colorDeIcc(icc->data, icc->size);
+            auto pintar = [&](int x, int y) {
+                const int w = std::min(c->width, total.width() - x), h = std::min(c->height, total.height() - y);
+                if (x < 0 || y < 0 || w <= 0 || h <= 0)
+                    return;
+                const Escala s(sws_getContext(w, h, AVPixelFormat(c->format), w, h, AV_PIX_FMT_RGB0,
+                                              SWS_BILINEAR | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT, nullptr, nullptr, nullptr));
+                if (!s)
+                    throw Error("Formato no compatible");
+                const int matriz = c->colorspace == AVCOL_SPC_UNSPECIFIED ? int(SWS_CS_ITU601) : int(c->colorspace);
+                sws_setColorspaceDetails(s.get(), sws_getCoefficients(matriz), c->color_range != AVCOL_RANGE_MPEG,
+                                         sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
+                uint8_t *const a[] = {im.scanLine(y) + x * 4};
+                const int paso[] = {int(im.bytesPerLine())};
+                sws_scale(s.get(), c->data, c->linesize, 0, h, a, paso);
+            };
+            if (!mosaico) {
+                pintar(0, 0);
+                return;
+            }
+            for (unsigned k = 0; k < mosaico->nb_tiles; ++k)
+                if (grupo->streams[mosaico->offsets[k].idx]->index == pista)
+                    pintar(mosaico->offsets[k].horizontal, mosaico->offsets[k].vertical);
+        });
+        im = im.copy(visible);
+        if (color.isValid())
+            im.setColorSpace(color);
+        const int giro = giroDe(datos, cuantos);
+        return giro ? im.transformed(QTransform().rotate(giro)) : im;
+    } catch (const Error &e) {
+        if (error)
+            *error = QString::fromUtf8(e.what());
+        return {};
+    }
 }
 
 std::optional<Medio> analizarMedio(const QString &ruta, QString *error)
@@ -85,6 +218,16 @@ std::optional<Medio> analizarMedio(const QString &ruta, QString *error)
             m.tamano.transpose();
         if (!m.tamano.isEmpty())
             return m;
+    }
+    if (esHeif(ruta)) {
+        QString detalle;
+        m.tipo = TipoMedio::Imagen;
+        m.tamano = leerHeif(ruta, &detalle).size();
+        if (!m.tamano.isEmpty())
+            return m;
+        if (error)
+            *error = QCoreApplication::translate("Medios", "%1: %2").arg(QFileInfo(ruta).fileName(), detalle);
+        return {};
     }
     try {
         const Entrada f = abrir(ruta);

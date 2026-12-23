@@ -119,7 +119,7 @@ void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTa
     if (!m_dibujoMezcla || !m_paseFinal->isCompatible(destino->renderPassDescriptor())) {
         m_dibujoMezcla.reset();
         m_paseFinal.reset(destino->renderPassDescriptor()->newCompatibleRenderPassDescriptor());
-        m_dibujoMezcla = tuberia("mezcla.frag", enlazar({0, 1}), m_paseFinal.get(), false);
+        m_dibujoMezcla = tuberia("mezcla.frag", enlazar({0, 1, 0}), m_paseFinal.get(), false);
     }
     if (!m_dibujoFusion)
         m_dibujoFusion = tuberia("fusion.frag", enlazar({0, 0, 0}), m_paseLienzo.get(), false);
@@ -326,11 +326,10 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
     return r;
 }
 
-std::vector<Compositor::Paso> Compositor::capas(QRhiResourceUpdateBatch *u, const Proyecto &p, int i, qint64 t,
-                                                QSizeF lienzo)
+std::vector<Compositor::Paso> Compositor::capas(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d,
+                                                qint64 t, QSizeF lienzo)
 {
     std::vector<Paso> r;
-    const Diapositiva &d = p.diapositivas[i];
     for (const Capa &c : d.capas) {
         if (!d.visible(c) || d.esMascara(c))
             continue;
@@ -395,14 +394,17 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
     const Instante ahora = p.en(t);
     std::vector<Paso> pasos[2];
     if (ahora.a >= 0)
-        pasos[0] = capas(u, p, ahora.a, ahora.ta, tamano);
+        pasos[0] = capas(u, p, p.diapositivas[ahora.a], ahora.ta, tamano);
     if (ahora.b >= 0)
-        pasos[1] = capas(u, p, ahora.b, ahora.tb, tamano);
+        pasos[1] = capas(u, p, p.diapositivas[ahora.b], ahora.tb, tamano);
+    const Diapositiva encima = p.capaDeMarca();
+    const std::vector<Paso> marca = capas(u, p, encima, t, tamano);
 
     Datos f = pantallaCompleta();
     f.zona[0] = float(tamano.width()) / float(tamano.height());
     f.datos[0] = float(ahora.avance);
     f.datos[1] = ahora.b >= 0 ? float(numeroDe(p.diapositivas[ahora.b].transicion.tipo)) : 0.f;
+    f.datos[2] = marca.empty() ? 0.f : 1.f;
     const quint32 enFinal = escribir(f);
 
     for (const auto &lista : pasos)
@@ -410,6 +412,8 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
             if (paso.aparte)
                 for (int i : {2, 3, 4})
                     crearLienzo(i, tamano);
+    if (!marca.empty())
+        crearLienzo(3, tamano);
 
     if (m_cola.size() > m_uniformes->size()) {
         // Muchas capas: el búfer crece y los enlaces que lo usan se renuevan solos al dibujar.
@@ -479,11 +483,22 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
             seguir();
         cb->endPass();
     }
+    if (!marca.empty()) {
+        // La marca queda fuera de las transiciones: se une al final, sobre la mezcla.
+        cb->beginPass(m_lienzos[3].destino.get(), Qt::transparent, {1.f, 0}, u);
+        u = nullptr;
+        cb->setGraphicsPipeline(m_dibujoCapa.get());
+        cb->setViewport(ventana);
+        for (const Paso &paso : marca)
+            for (const Dibujo &d : paso.capa)
+                dibujar(d.enlaces, d.desplazamiento);
+        cb->endPass();
+    }
     cb->beginPass(destino, Qt::black, {1.f, 0}, u);
     if (ahora.a >= 0) {
         cb->setGraphicsPipeline(m_dibujoMezcla.get());
         cb->setViewport(ventana);
-        dibujar(enlazar({lienzos[0], lienzos[1]}), enFinal);
+        dibujar(enlazar({lienzos[0], lienzos[1], marca.empty() ? lienzos[0] : 3}), enFinal);
     }
     cb->endPass();
     depurar();

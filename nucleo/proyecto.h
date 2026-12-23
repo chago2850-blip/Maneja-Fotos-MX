@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QRectF>
+#include <QSet>
 #include <QSize>
 #include <QString>
 #include <QTransform>
@@ -229,6 +230,17 @@ struct PistaAudio {
     bool operator==(const PistaAudio &) const = default;
 };
 
+// Logotipo o firma opcional de la persona, encima de todo el pase.
+struct Marca {
+    QString medio;          // vacío: sin marca
+    int lugar = 8;          // casilla de una cuadrícula de 3 por 3, por renglones
+    double tamano = 0.15;   // ancho, en fracción del ancho del lienzo
+    double margen = 0.03;   // en fracción del lado corto
+    double opacidad = 0.7;
+    QJsonObject extra;
+    bool operator==(const Marca &) const = default;
+};
+
 // Qué se ve en un instante: una diapositiva o dos mezcladas por una transición.
 struct Instante {
     int a = -1;
@@ -246,6 +258,7 @@ struct Proyecto {
     QList<Medio> medios;
     QList<Diapositiva> diapositivas;
     QList<PistaAudio> audio;
+    Marca marca;
     int formato = versionFormato;
     QJsonObject extra;
 
@@ -253,6 +266,9 @@ struct Proyecto {
 
     const Medio *medio(const QString &id) const;
     Medio *medio(const QString &id);
+    QSet<QString> mediosEnUso() const;
+    // La marca como una diapositiva transparente de una sola capa; sin capas si no hay marca.
+    Diapositiva capaDeMarca() const;
 
     // Duración real de la transición de entrada: nunca pasa de la mitad de sus vecinas,
     // así que jamás se superponen más de dos diapositivas.
@@ -265,6 +281,8 @@ struct Proyecto {
     Instante en(qint64 t) const;
     qint64 totalCuadros() const;
     qint64 tiempoDeCuadro(qint64 n) const;
+    // El momento en que una diapositiva se ve sola, entre su transición de entrada y la siguiente.
+    qint64 momentoDe(int i) const;
 
     // Reparte la duración entre las diapositivas para que el pase dure lo pedido.
     // Devuelve falso si no hay forma de lograrlo.

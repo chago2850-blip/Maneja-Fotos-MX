@@ -260,6 +260,10 @@ void Editor::nuevo()
 bool Editor::abrir(const QUrl &archivo)
 {
     const QString ruta = rutaDe(archivo);
+    if (esRespaldo(ruta)) {
+        abrirRespaldo(ruta);
+        return true;
+    }
     QString error;
     const auto p = abrirProyecto(ruta, &error);
     if (!p) {
@@ -276,6 +280,48 @@ bool Editor::abrir(const QUrl &archivo)
 }
 
 bool Editor::guardar() { return !m_ruta.isEmpty() && guardarComo(m_ruta.startsWith(u"content:") ? QUrl(m_ruta) : QUrl::fromLocalFile(m_ruta)); }
+
+// Una ruta que todavía no existe: «Boda», «Boda 2», «Boda 3»…
+static QString rutaLibre(const QString &ruta)
+{
+    QString r = ruta;
+    for (int n = 2; QFileInfo::exists(r); ++n)
+        r = ruta + u' ' + QString::number(n);
+    return r;
+}
+
+void Editor::abrirRespaldo(const QString &ruta)
+{
+    // En la computadora queda junto al respaldo, a la vista; en el teléfono, dentro de la app.
+    const QFileInfo i(ruta);
+    const bool uri = ruta.startsWith(u"content:");
+    const QString carpeta = uri ? m_carpetaAuto + QStringLiteral("/medios/") + nuevoId()
+                                : rutaLibre(i.absolutePath() + u'/' + i.completeBaseName());
+    ++m_importando;
+    emit importacionCambio();
+    QThreadPool::globalInstance()->start([this, ruta, carpeta, uri] {
+        QFile f(ruta);
+        QString error, pase;
+        if (f.open(QIODevice::ReadOnly))
+            pase = restaurarRespaldo(&f, carpeta, &error);
+        else
+            error = f.errorString();
+        QMetaObject::invokeMethod(this, [this, pase, error, uri] {
+            --m_importando;
+            emit importacionCambio();
+            if (pase.isEmpty()) {
+                emit aviso(error, true);
+                return;
+            }
+            if (!abrir(QUrl::fromLocalFile(pase)) || !uri)
+                return;
+            // Esa carpeta no se puede ver desde otras apps: el pase se guarda donde la persona elija.
+            m_ruta.clear();
+            m_modificado = true;
+            emit archivoCambio();
+        });
+    });
+}
 
 bool Editor::guardarComo(const QUrl &archivo)
 {
@@ -1393,6 +1439,53 @@ void Editor::quitarMusica()
     cambiado();
 }
 
+QVariantMap Editor::marca() const
+{
+    const Medio *m = m_p.medio(m_p.marca.medio);
+    if (!m)
+        return {};
+    return {{"nombre", QFileInfo(m->ruta).fileName()},
+            {"lugar", m_p.marca.lugar},
+            {"tamano", m_p.marca.tamano},
+            {"margen", m_p.marca.margen},
+            {"opacidad", m_p.marca.opacidad}};
+}
+
+void Editor::importarMarca(const QUrl &archivo)
+{
+    leerArchivos({archivo}, [this](const QList<Medio> &medios) {
+        if (medios.first().tipo != TipoMedio::Imagen) {
+            emit aviso(tr("Elige una imagen para tu marca."), true);
+            return;
+        }
+        tocar();
+        m_p.marca.medio = capaDe(medios.first()).medio;
+        cambiado();
+    });
+}
+
+void Editor::cambiarMarca(const QString &campo, double valor)
+{
+    if (m_p.marca.medio.isEmpty())
+        return;
+    tocar(QStringLiteral("marca") + campo);
+    Marca &m = m_p.marca;
+    if (campo == u"lugar") m.lugar = std::clamp(int(valor), 0, 8);
+    else if (campo == u"tamano") m.tamano = std::clamp(valor, 0.01, 1.0);
+    else if (campo == u"margen") m.margen = std::clamp(valor, 0.0, 0.5);
+    else if (campo == u"opacidad") m.opacidad = std::clamp(valor, 0.0, 1.0);
+    cambiado();
+}
+
+void Editor::quitarMarca()
+{
+    if (m_p.marca.medio.isEmpty())
+        return;
+    tocar();
+    m_p.marca = {};
+    cambiado();
+}
+
 void Editor::ajustarAMusica()
 {
     const QVariantMap m = musica();
@@ -1428,7 +1521,60 @@ void Editor::cambiarCuadros(int num, int den)
 
 // ---------------------------------------------------------------- Exportar
 
+QSize Editor::tamanoPara(int alto) const
+{
+    const double f = double(alto) / std::min(m_p.lienzo.width(), m_p.lienzo.height());
+    return QSize(int(std::lround(m_p.lienzo.width() * f / 2)) * 2, int(std::lround(m_p.lienzo.height() * f / 2)) * 2);
+}
+
+static QString conExtension(QString ruta, const QString &extension)
+{
+    if (!ruta.startsWith(u"content:") && QFileInfo(ruta).suffix().isEmpty())
+        ruta += extension;
+    return ruta;
+}
+
 void Editor::exportar(const QUrl &archivo, int alto, int calidad)
+{
+    AjustesVideo a;
+    a.tamano = tamanoPara(alto);
+    a.calidad = calidad;
+    a.preferirEquipo = movil();
+    const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".mp4"));
+    iniciarExportacion(ruta, QStringLiteral("video"), [p = m_p, ruta, a](QOffscreenSurface *s, const auto &avance) {
+        return mf::exportar(p, ruta, a, s, avance);
+    });
+}
+
+void Editor::exportarImagenes(const QUrl &destino, int alto, const QString &formato)
+{
+    if (m_exportacion || !cuenta())
+        return;
+    AjustesImagenes a;
+    a.tamano = tamanoPara(alto);
+    a.formato = formato;
+    QString ruta = rutaDe(destino);
+    if (QFileInfo(ruta).isDir()) {
+        ruta = rutaLibre(ruta + u'/' + titulo());
+        if (!QDir().mkpath(ruta)) {
+            emit aviso(tr("No se pudo escribir en la carpeta elegida."), true);
+            return;
+        }
+    }
+    iniciarExportacion(ruta, QStringLiteral("imagenes"), [p = m_p, ruta, a](QOffscreenSurface *s, const auto &avance) {
+        return mf::exportarImagenes(p, ruta, a, s, avance);
+    });
+}
+
+void Editor::exportarRespaldo(const QUrl &archivo)
+{
+    const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".zip"));
+    iniciarExportacion(ruta, QStringLiteral("respaldo"), [p = m_p, ruta](QOffscreenSurface *, const auto &avance) {
+        return mf::exportarRespaldo(p, ruta, avance);
+    });
+}
+
+void Editor::iniciarExportacion(const QString &ruta, const QString &tipo, HiloExportacion::Trabajo trabajo)
 {
     if (m_exportacion || !cuenta())
         return;
@@ -1437,27 +1583,18 @@ void Editor::exportar(const QUrl &archivo, int alto, int calidad)
         return;
     }
     pausar();
-    QString ruta = rutaDe(archivo);
-    if (!ruta.startsWith(u"content:") && QFileInfo(ruta).suffix().isEmpty())
-        ruta += QStringLiteral(".mp4");
-    AjustesVideo a;
-    // `alto` se refiere al lado menor, para que 1080 signifique lo mismo en vertical.
-    const double f = double(alto) / std::min(m_p.lienzo.width(), m_p.lienzo.height());
-    a.tamano = QSize(int(std::lround(m_p.lienzo.width() * f / 2)) * 2, int(std::lround(m_p.lienzo.height() * f / 2)) * 2);
-    a.calidad = calidad;
-    a.preferirEquipo = movil();
     m_avance = 0;
-    m_exportacion = std::make_unique<HiloExportacion>(m_p, ruta, a);
+    m_exportacion = std::make_unique<HiloExportacion>(std::move(trabajo));
     connect(m_exportacion.get(), &HiloExportacion::avance, this, [this](double v) {
         m_avance = v;
         emit exportacionCambio();
     });
-    connect(m_exportacion.get(), &QThread::finished, this, [this, ruta] {
+    connect(m_exportacion.get(), &QThread::finished, this, [this, ruta, tipo] {
         const ResultadoExportacion r = m_exportacion->resultado;
         m_exportacion.reset();
         emit exportacionCambio();
         if (r.bien)
-            emit exportacionLista(ruta.startsWith(u"content:") ? QUrl(ruta) : QUrl::fromLocalFile(ruta));
+            emit exportacionLista(ruta.startsWith(u"content:") ? QUrl(ruta) : QUrl::fromLocalFile(ruta), tipo);
         else if (!r.cancelada)
             emit aviso(tr("No se pudo exportar: %1").arg(r.error), true);
     });

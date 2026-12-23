@@ -55,6 +55,8 @@ QImage leerImagen(const QString &ruta, int lado, bool lineal)
     if (t.isValid() && std::max(t.width(), t.height()) > lado)
         r.setScaledSize(t.scaled(lado, lado, Qt::KeepAspectRatio).expandedTo({1, 1}));
     QImage im = r.read();
+    if (im.isNull() && esHeif(ruta))
+        im = leerHeif(ruta);
     if (im.isNull()) {
         qWarning("Imagen: %s: %s", qPrintable(ruta), qPrintable(r.errorString()));
         return {};

@@ -46,10 +46,23 @@ struct ResultadoExportacion {
 ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, const AjustesVideo &ajustes, QOffscreenSurface *superficie,
                               const std::function<bool(double)> &avance);
 
+struct AjustesImagenes {
+    QSize tamano;
+    QString formato = QStringLiteral("jpg"); // o «png»
+    int calidad = 95;
+};
+// Una imagen por diapositiva. Si `ruta` termina en .zip o es un content://, van todas en un ZIP;
+// si no, `ruta` es una carpeta que ya existe.
+ResultadoExportacion exportarImagenes(const Proyecto &p, const QString &ruta, const AjustesImagenes &ajustes,
+                                      QOffscreenSurface *superficie, const std::function<bool(double)> &avance);
+ResultadoExportacion exportarRespaldo(const Proyecto &p, const QString &ruta, const std::function<bool(double)> &avance);
+
+// Hace en otro hilo cualquiera de las exportaciones de arriba.
 class HiloExportacion : public QThread {
     Q_OBJECT
 public:
-    HiloExportacion(const Proyecto &p, const QString &ruta, const AjustesVideo &a, QObject *padre = nullptr);
+    using Trabajo = std::function<ResultadoExportacion(QOffscreenSurface *, const std::function<bool(double)> &)>;
+    explicit HiloExportacion(Trabajo t, QObject *padre = nullptr);
     ~HiloExportacion() override;
     void cancelar() { m_cancelar = true; }
     ResultadoExportacion resultado; // válido al emitirse finished()
@@ -61,9 +74,7 @@ protected:
     void run() override;
 
 private:
-    Proyecto m_proyecto;
-    QString m_ruta;
-    AjustesVideo m_ajustes;
+    Trabajo m_trabajo;
     std::unique_ptr<QOffscreenSurface> m_superficie;
     std::atomic_bool m_cancelar = false;
 };

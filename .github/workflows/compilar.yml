@@ -200,6 +200,38 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: "macos-${{ matrix.arq }}", path: salida/*, if-no-files-found: error }
 
+  # Al llegar a main una versión que todavía no se ha publicado, crea su página de descargas.
+  # Para publicar otra basta con cambiar VERSION en CMakeLists.txt.
+  publicar:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    name: Publicar
+    needs: [linux, windows, macos, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          v=v$(sed -n 's/^project(.* VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)
+          echo "v=$v" >> $GITHUB_OUTPUT
+          gh release view "$v" > /dev/null 2>&1 && echo "existe=1" >> $GITHUB_OUTPUT || true
+      - uses: actions/download-artifact@v8
+        if: ${{ !steps.version.outputs.existe }}
+        with: { path: paquetes-listos, merge-multiple: true }
+      - name: Crear la página de descargas
+        if: ${{ !steps.version.outputs.existe }}
+        run: |
+          rm -rf paquetes-listos/*.png paquetes-listos/*.txt
+          cd paquetes-listos
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "${{ steps.version.outputs.v }}" * --target "$GITHUB_SHA" --prerelease \
+            --title "Maneja-Fotos-MX ${{ steps.version.outputs.v }}" --notes-file ../paquetes/NOTAS.md
+
   android:
     if: ${{ !contains(github.event.head_commit.message, '[solo ') || contains(github.event.head_commit.message, '[solo android]') }}
     name: Android (${{ matrix.abi }})

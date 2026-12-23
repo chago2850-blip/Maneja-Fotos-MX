@@ -50,6 +50,7 @@ endif()
 qt_add_library(motor STATIC
     nucleo/proyecto.cpp nucleo/proyecto.h
     nucleo/archivo.cpp nucleo/archivo.h
+    nucleo/zip.cpp nucleo/zip.h
     medios/ff.h
     medios/lectores.cpp medios/lectores.h
     medios/mezclador.cpp medios/mezclador.h

@@ -47,12 +47,14 @@ ApplicationWindow {
     FrameAnimation { running: Editor.reproduciendo; onTriggered: Editor.latir() }
 
     // ---------------------------------------------------------- Acciones
-    Action { id: aNuevo; text: qsTr("Nuevo pase"); shortcut: StandardKey.New; onTriggered: ventana.alTerminar(() => Editor.nuevo()) }
-    Action { id: aAbrir; text: qsTr("Abrir…"); shortcut: StandardKey.Open; onTriggered: ventana.alTerminar(() => abrir.open()) }
-    Action { id: aGuardar; text: qsTr("Guardar"); shortcut: StandardKey.Save; onTriggered: ventana.guardar() }
-    Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: StandardKey.SaveAs; onTriggered: guardarComo.open() }
+    Action { id: aNuevo; text: qsTr("Nuevo pase"); shortcut: "Ctrl+N"; onTriggered: ventana.alTerminar(() => Editor.nuevo()) }
+    Action { id: aAbrir; text: qsTr("Abrir…"); shortcut: "Ctrl+O"; onTriggered: ventana.alTerminar(() => abrir.open()) }
+    Action { id: aGuardar; text: qsTr("Guardar"); shortcut: "Ctrl+S"; onTriggered: ventana.guardar() }
+    Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: "Ctrl+Shift+S"; onTriggered: guardarComo.open() }
     Action { id: aBuscar; text: qsTr("Buscar archivos perdidos…"); enabled: Editor.perdidos > 0; onTriggered: carpetaPerdidos.open() }
     Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0 && !Editor.exportando; onTriggered: exportar.open() }
+    Action { id: aImagenes; text: qsTr("Exportar imágenes…"); enabled: aExportar.enabled; onTriggered: imagenes.open() }
+    Action { id: aRespaldo; text: qsTr("Respaldar con fotos y música…"); enabled: aExportar.enabled; onTriggered: respaldo.open() }
     Action { id: aAcerca; text: qsTr("Acerca de Maneja-Fotos-MX"); onTriggered: acerca.open() }
     Shortcut { sequences: [StandardKey.Undo]; onActivated: Editor.deshacer() }
     Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; onActivated: Editor.rehacer() }
@@ -81,13 +83,15 @@ ApplicationWindow {
                 onClicked: menu.popup(this, 0, height + 4)
                 MenuApp {
                     id: menu
-                    MenuItem { action: aNuevo }
-                    MenuItem { action: aAbrir }
-                    MenuItem { action: aGuardar }
-                    MenuItem { action: aGuardarComo }
-                    MenuItem { action: aBuscar }
-                    MenuItem { action: aExportar }
-                    MenuItem { action: aAcerca }
+                    OpcionMenu { action: aNuevo }
+                    OpcionMenu { action: aAbrir }
+                    OpcionMenu { action: aGuardar }
+                    OpcionMenu { action: aGuardarComo }
+                    OpcionMenu { action: aBuscar }
+                    OpcionMenu { action: aExportar }
+                    OpcionMenu { action: aImagenes }
+                    OpcionMenu { action: aRespaldo }
+                    OpcionMenu { action: aAcerca }
                 }
             }
             Text {
@@ -118,7 +122,7 @@ ApplicationWindow {
                     id: menuFormato
                     Repeater {
                         model: formato.opciones
-                        MenuItem {
+                        OpcionMenu {
                             required property var modelData
                             text: modelData.nombre
                             onTriggered: Editor.cambiarLienzo(modelData.w, modelData.h)
@@ -193,7 +197,7 @@ ApplicationWindow {
                     width: hoja.width - 10
                     implicitHeight: [pCapa, pDiapositiva, pMusica][ventana.pestana].implicitHeight
                     PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open() }
-                    PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1 }
+                    PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1; onPedirMarca: imagenMarca.open() }
                     PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: otra => { cancion.otraPista = otra; cancion.open() } }
                 }
                 Connections {
@@ -242,12 +246,14 @@ ApplicationWindow {
     }
 
     // ---------------------------------------------------------- Archivos
-    readonly property var tiposFoto: [qsTr("Fotos y videos") + " (*.jpg *.jpeg *.png *.webp *.gif *.bmp *.tif *.tiff *.mp4 *.mov *.m4v *.mkv *.avi *.webm *.mpg *.mts)", qsTr("Todos los archivos") + " (*)"]
+    readonly property var tiposFoto: [qsTr("Fotos y videos") + " (*.jpg *.jpeg *.png *.webp *.heic *.heif *.gif *.bmp *.tif *.tiff *.mp4 *.mov *.m4v *.mkv *.avi *.webm *.mpg *.mts)", qsTr("Todos los archivos") + " (*)"]
     readonly property var tiposProyecto: Editor.movil ? [] : [qsTr("Pases de Maneja-Fotos-MX") + " (*.mfmx)"]
+    readonly property var tiposAbrir: Editor.movil ? [] : [qsTr("Pases y respaldos") + " (*.mfmx *.zip)"]
+    readonly property var tiposZip: [qsTr("Archivo ZIP") + " (*.zip)"]
     FileDialog { id: fotos; fileMode: FileDialog.OpenFiles; nameFilters: ventana.tiposFoto; onAccepted: Editor.importar(selectedFiles) }
     FileDialog { id: fotosCapa; fileMode: FileDialog.OpenFiles; nameFilters: ventana.tiposFoto; onAccepted: Editor.importarCapas(selectedFiles) }
     FileDialog { id: cancion; property bool otraPista; nameFilters: [qsTr("Música") + " (*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.wma *.aif *.aiff)", qsTr("Todos los archivos") + " (*)"]; onAccepted: Editor.importarMusica(selectedFile, otraPista) }
-    FileDialog { id: abrir; nameFilters: ventana.tiposProyecto; onAccepted: Editor.abrir(selectedFile) }
+    FileDialog { id: abrir; nameFilters: ventana.tiposAbrir; onAccepted: Editor.abrir(selectedFile) }
     FileDialog {
         id: guardarComo
         fileMode: FileDialog.SaveFile
@@ -271,6 +277,12 @@ ApplicationWindow {
         nameFilters: [qsTr("Video MP4") + " (*.mp4)"]
         onAccepted: Editor.exportar(selectedFile, alto, calidad)
     }
+    FileDialog { id: imagenMarca; nameFilters: ventana.tiposFoto; onAccepted: Editor.importarMarca(selectedFile) }
+    FileDialog { id: respaldo; fileMode: FileDialog.SaveFile; defaultSuffix: "zip"; nameFilters: ventana.tiposZip; onAccepted: Editor.exportarRespaldo(selectedFile) }
+    // Android no deja escribir varios archivos en una carpeta ajena: ahí las imágenes van en un ZIP.
+    FileDialog { id: zipImagenes; fileMode: FileDialog.SaveFile; defaultSuffix: "zip"; nameFilters: ventana.tiposZip; onAccepted: Editor.exportarImagenes(selectedFile, imagenes.alto, imagenes.formato) }
+    FolderDialog { id: carpetaImagenes; onAccepted: Editor.exportarImagenes(selectedFolder, imagenes.alto, imagenes.formato) }
+    DialogoImagenes { id: imagenes; onElegido: Editor.movil ? zipImagenes.open() : carpetaImagenes.open() }
     DialogoExportar {
         id: exportar
         onElegido: (alto, calidad) => {
@@ -283,7 +295,7 @@ ApplicationWindow {
     // ---------------------------------------------------------- Mensajes
     Cuadro {
         id: progreso
-        titulo: qsTr("Exportando video")
+        titulo: qsTr("Exportando")
         visible: Editor.exportando
         closePolicy: Popup.NoAutoClose
         ProgressBar {
@@ -301,13 +313,21 @@ ApplicationWindow {
     Cuadro {
         id: listo
         property url archivo
-        titulo: qsTr("Tu video está listo")
+        property string tipo
+        titulo: tipo === "imagenes" ? qsTr("Tus imágenes están listas") : tipo === "respaldo" ? qsTr("Tu respaldo está listo") : qsTr("Tu video está listo")
+        Rotulo {
+            visible: listo.tipo === "respaldo"
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: qsTr("Tiene el pase y copias de sus fotos, videos y música. Para usarlo en otro equipo, ábrelo desde el menú.")
+        }
         RowLayout {
             Layout.alignment: Qt.AlignRight
             Boton { text: qsTr("Cerrar"); onClicked: listo.close() }
             Boton {
                 principal: true
-                text: qsTr("Ver video")
+                visible: listo.tipo !== "respaldo"
+                text: listo.tipo === "imagenes" ? qsTr("Ver imágenes") : qsTr("Ver video")
                 onClicked: {
                     listo.close()
                     Qt.openUrlExternally(listo.archivo)
@@ -399,7 +419,8 @@ ApplicationWindow {
     Connections {
         target: Editor
         function onAviso(texto, problema) { nota.decir(texto, problema) }
-        function onExportacionLista(archivo) {
+        function onExportacionLista(archivo, tipo) {
+            listo.tipo = tipo
             listo.archivo = archivo
             listo.open()
         }
