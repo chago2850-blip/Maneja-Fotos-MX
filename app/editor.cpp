@@ -1299,8 +1299,27 @@ void Editor::movimientoATodas(const QString &tipo)
     static const char *const ciclo[] = {"acercar", "izquierda", "alejar", "derecha", "arriba"};
     int n = 0;
     for (Diapositiva &x : m_p.diapositivas)
-        if (!x.capas.isEmpty() && x.capas.first().tipo == TipoCapa::Imagen)
-            mover(x.capas.first(), tipo == u"variado" ? QLatin1String(ciclo[n++ % 5]) : tipo, x.duracion);
+        if (Capa *foto = fotoDe(x))
+            mover(*foto, tipo == u"variado" ? QLatin1String(ciclo[n++ % 5]) : tipo, x.duracion);
+    cambiado();
+}
+
+void Editor::darEstiloFoto(int estilo, bool todas)
+{
+    if (!d() || estilo < 0 || estilo >= cuantosEstilosFoto)
+        return;
+    tocar();
+    int n = 0;
+    for (int i = 0; i < cuenta(); ++i)
+        if (todas || i == m_actual)
+            n += darEstilo(m_p.diapositivas[i], EstiloFoto(estilo));
+    if (n == 0) {
+        m_p = m_atras.takeLast();
+        emit aviso(tr("Esta diapositiva no tiene una foto."), true);
+        return;
+    }
+    if (const Capa *foto = fotoDe(*d()))
+        m_capa = int(foto - d()->capas.constData());
     cambiado();
 }
 
@@ -1575,7 +1594,7 @@ void Editor::armarPase(int estilo, const QString &titulo, const QString &final, 
     };
     int n = 0;
     for (Diapositiva &x : m_p.diapositivas) {
-        Capa *foto = !x.capas.isEmpty() && x.capas.first().tipo == TipoCapa::Imagen ? &x.capas.first() : nullptr;
+        Capa *foto = fotoDe(x);
         if (foto) {
             x.cambiarDuracion(desdeSegundos(e.foto));
             const auto *m = e.movimientos[n % e.movimientos.size()];

@@ -105,6 +105,31 @@ private slots:
         QCOMPARE(pase({3, 3}).alRitmo({}, 0), 0);
     }
 
+    void estilosDeFoto()
+    {
+        Diapositiva d;
+        Capa titulo;
+        titulo.id = nuevoId();
+        titulo.tipo = TipoCapa::Texto;
+        QVERIFY(!darEstilo(d, EstiloFoto::Marco));
+        Capa foto;
+        foto.id = nuevoId();
+        foto.medio = "m";
+        d.capas = {foto, titulo};
+        for (int e = cuantosEstilosFoto - 1; e >= 0; --e) {
+            QVERIFY(darEstilo(d, EstiloFoto(e)));
+            QCOMPARE(fotoDe(d)->id, foto.id);
+            QCOMPARE(d.capas.last().id, titulo.id);
+            QSet<QString> ids;
+            for (const Capa &c : d.capas)
+                ids.insert(c.id);
+            QCOMPARE(ids.size(), d.capas.size());
+        }
+        // De regreso en «Sencilla» no queda ningún adorno.
+        QCOMPARE(d.capas.size(), 2);
+        QCOMPARE(d.capas.first().silueta, Silueta());
+    }
+
     void animacion()
     {
         Animable a = 1.0;

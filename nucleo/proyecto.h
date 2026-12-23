@@ -339,6 +339,15 @@ struct Proyecto {
 
 QString nuevoId();
 
+// Aspecto de una diapositiva con foto. Las capas que pone un estilo llevan una seña en `extra`,
+// para que cambiar de estilo quite solo lo que puso el anterior.
+enum class EstiloFoto { Sencilla, FondoSuave, Marco, Instantanea, Circulo, Cine };
+constexpr int cuantosEstilosFoto = 6;
+// La foto principal, sin contar los adornos de un estilo; nulo si no tiene.
+Capa *fotoDe(Diapositiva &d);
+// Falso si la diapositiva no tiene foto.
+bool darEstilo(Diapositiva &d, EstiloFoto e);
+
 // Geometría compartida por la vista previa, la exportación, las miniaturas y los controles en pantalla.
 // Lleva el cuadrado unitario (0..1, origen arriba a la izquierda) a píxeles del lienzo.
 QTransform transformar(const Diapositiva &d, const Capa &capa, qint64 t, QSizeF natural, QSizeF lienzo);

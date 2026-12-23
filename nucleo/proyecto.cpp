@@ -913,6 +913,93 @@ EstadoPieza estadoDePieza(const AnimacionTexto &a, int i, int total, qint64 t, q
 
 // ---------------------------------------------------------------- Geometría
 
+static const QString senaAdorno = QStringLiteral("adornoDeEstilo");
+
+Capa *fotoDe(Diapositiva &d)
+{
+    for (Capa &c : d.capas)
+        if (c.tipo == TipoCapa::Imagen && !c.extra.contains(senaAdorno))
+            return &c;
+    return nullptr;
+}
+
+bool darEstilo(Diapositiva &d, EstiloFoto e)
+{
+    if (!fotoDe(d))
+        return false;
+    d.capas.removeIf([](const Capa &c) { return c.extra.contains(senaAdorno); });
+    Capa &foto = *fotoDe(d);
+    const auto lugar = &foto - d.capas.constData();
+    const bool llena = e == EstiloFoto::Sencilla || e == EstiloFoto::Cine;
+    foto.encaje = llena ? Encaje::Cubrir : Encaje::Contener;
+    foto.silueta = {};
+    for (Animable *a : {&foto.x, &foto.y, &foto.giro})
+        *a = 0.0;
+
+    auto adorno = [](Capa c, const QString &nombre) {
+        c.id = nuevoId();
+        c.nombre = nombre;
+        c.extra[senaAdorno] = true;
+        return c;
+    };
+    // La misma foto, borrosa y oscura, llena el espacio que deja la de adelante.
+    auto detras = [&] {
+        Capa f;
+        f.medio = foto.medio;
+        f.recorte = foto.recorte;
+        f.escala.animar(1.1, 1.25, d.duracion);
+        f.ajustes.desenfoque = 0.7;
+        f.ajustes.brillo = -0.2;
+        return adorno(f, QStringLiteral("Fondo"));
+    };
+    QList<Capa> atras, adelante;
+    double escala = 1;
+    switch (e) {
+    case EstiloFoto::Sencilla:
+        break;
+    case EstiloFoto::FondoSuave:
+        atras = {detras()};
+        escala = 0.88;
+        foto.silueta.sombra = 0.5;
+        break;
+    case EstiloFoto::Marco:
+        escala = 0.8;
+        foto.silueta.borde = 0.018;
+        foto.silueta.sombra = 0.4;
+        break;
+    case EstiloFoto::Instantanea:
+        atras = {detras()};
+        escala = 0.72;
+        foto.silueta.borde = 0.035;
+        foto.silueta.colorBorde = QColor(0xFF, 0xFD, 0xF8);
+        foto.silueta.sombra = 0.6;
+        foto.giro.animar(-5, -2, d.duracion);
+        break;
+    case EstiloFoto::Circulo:
+        atras = {detras()};
+        escala = 0.8;
+        foto.silueta.forma = Forma::Circulo;
+        foto.silueta.borde = 0.012;
+        foto.silueta.sombra = 0.4;
+        break;
+    case EstiloFoto::Cine:
+        for (double y : {-0.89, 0.89}) {
+            Capa franja;
+            franja.tipo = TipoCapa::Color;
+            franja.relleno.color1 = Qt::black;
+            franja.y = y;
+            adelante.append(adorno(franja, QStringLiteral("Franja")));
+        }
+        break;
+    }
+    foto.escala.animar(escala, escala * 1.06, d.duracion);
+    for (qsizetype i = 0; i < adelante.size(); ++i)
+        d.capas.insert(lugar + 1 + i, adelante[i]);
+    for (const Capa &c : atras)
+        d.capas.prepend(c);
+    return true;
+}
+
 QSizeF tamanoBase(const Capa &capa, QSizeF natural, QSizeF lienzo)
 {
     if (capa.tipo == TipoCapa::Texto)

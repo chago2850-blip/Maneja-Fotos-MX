@@ -27,6 +27,26 @@ ColumnLayout {
         Deslizador { nombre: qsTr("Duración"); valor: raiz.ficha.duracion ?? 0; de: 0.5; a: Math.max(20, valor); decimales: 1; unidad: "s"; neutro: 5; onCambio: v => Editor.cambiarDiapositiva("duracion", v) }
         Boton { text: qsTr("Usar esta duración en todas las fotos"); Layout.fillWidth: true; enabled: Editor.cuenta > 1; onClicked: Editor.aplicarATodas("duracion") }
 
+        Seccion { text: qsTr("Estilo de la foto") }
+        Grid {
+            id: estilos
+            property int ultimo: 0
+            Layout.fillWidth: true
+            columns: Math.max(2, Math.floor(width / 128))
+            spacing: 5
+            Repeater {
+                model: [qsTr("Sencilla"), qsTr("Fondo suave"), qsTr("Marco"), qsTr("Instantánea"), qsTr("Círculo"), qsTr("Cine")]
+                Boton {
+                    required property string modelData
+                    required property int index
+                    width: (estilos.width - (estilos.columns - 1) * estilos.spacing) / estilos.columns
+                    text: modelData
+                    onClicked: { estilos.ultimo = index; Editor.darEstiloFoto(index, false) }
+                }
+            }
+        }
+        Boton { text: qsTr("Usar el último estilo en todas"); Layout.fillWidth: true; enabled: Editor.cuenta > 1; onClicked: Editor.darEstiloFoto(estilos.ultimo, true) }
+
         Seccion { text: qsTr("Transición de entrada") }
         Rotulo {
             visible: Editor.actual === 0

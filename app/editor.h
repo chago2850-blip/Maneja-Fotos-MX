@@ -165,6 +165,7 @@ public:
     Q_INVOKABLE void pegarAspecto(bool enTodas);
     Q_INVOKABLE void aplicarMovimiento(const QString &tipo);
     Q_INVOKABLE void movimientoATodas(const QString &tipo);
+    Q_INVOKABLE void darEstiloFoto(int estilo, bool todas);
 
     Q_INVOKABLE void cambiarMusica(const QString &campo, const QVariant &valor);
     // Punto de la curva de volumen, en segundos desde el inicio de la pista. Con i < 0 crea uno y devuelve su lugar.
