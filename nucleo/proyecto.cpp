@@ -524,6 +524,7 @@ static QJsonObject aJson(const Capa &c)
         o["volumen"] = c.volumen;
         o["silencio"] = c.silencio;
     }
+    ponerSi(o, "velocidad", c.velocidad, c.velocidad != 1);
     if (c.clave.activa)
         o["claveColor"] = QJsonObject{{"color", c.clave.color.name()}, {"alcance", c.clave.alcance}, {"suavidad", c.clave.suavidad}};
     else
@@ -765,6 +766,7 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.entrada = tiempo(w["entrada"], 0);
             c.salida = tiempo(w["salida"], 0);
             c.volumen = std::clamp(finito(w["volumen"], 1), 0.0, 4.0);
+            c.velocidad = std::clamp(finito(w["velocidad"], 1), velocidadMinima, velocidadMaxima);
             c.silencio = w["silencio"].toBool();
             d.capas.append(c);
         }

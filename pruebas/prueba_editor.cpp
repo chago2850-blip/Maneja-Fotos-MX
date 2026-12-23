@@ -8,6 +8,8 @@
 #include <QStandardPaths>
 #include <QtTest>
 
+#include <numbers>
+
 using namespace mf;
 
 class PruebaEditor : public QObject {
@@ -18,6 +20,20 @@ class PruebaEditor : public QObject {
     static bool esperarImportacion(Editor &e, int cuenta)
     {
         return QTest::qWaitFor([&] { return e.cuenta() == cuenta && !e.importando(); }, 10000);
+    }
+
+    // Un WAV de un canal a 48 kHz.
+    static void escribirWav(const QString &ruta, int segundos, const std::function<qint16(int)> &onda)
+    {
+        const int n = 48000 * segundos;
+        QByteArray pcm(n * 2, 0);
+        for (int i = 0; i < n; ++i)
+            reinterpret_cast<qint16 *>(pcm.data())[i] = onda(i);
+        auto le = [](quint32 v, int b) { return QByteArray(reinterpret_cast<const char *>(&v), b); };
+        QFile f(ruta);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("RIFF" + le(quint32(pcm.size()) + 36, 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(1, 2) + le(48000, 4)
+                + le(96000, 4) + le(2, 2) + le(16, 2) + "data" + le(quint32(pcm.size()), 4) + pcm);
     }
 
 private slots:
@@ -209,21 +225,12 @@ private slots:
 
     void pistasDeAudio()
     {
-        QFile f(m_dir.filePath("tono.wav"));
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        // Un WAV de 2 s a volumen constante.
-        const int n = 48000 * 2;
-        QByteArray pcm(n * 2, 0);
-        for (int i = 0; i < n; ++i)
-            reinterpret_cast<qint16 *>(pcm.data())[i] = i % 100 < 50 ? 8000 : -8000;
-        auto le = [](quint32 v, int b) { return QByteArray(reinterpret_cast<const char *>(&v), b); };
-        f.write("RIFF" + le(quint32(pcm.size()) + 36, 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(1, 2) + le(48000, 4)
-                + le(96000, 4) + le(2, 2) + le(16, 2) + "data" + le(quint32(pcm.size()), 4) + pcm);
-        f.close();
+        const QString tono = m_dir.filePath("tono.wav");
+        escribirWav(tono, 2, [](int i) { return qint16(i % 100 < 50 ? 8000 : -8000); });
         Editor e(nullptr);
         e.importar({m_fotos[0]});
         QVERIFY(esperarImportacion(e, 1));
-        const QUrl wav = QUrl::fromLocalFile(f.fileName());
+        const QUrl wav = QUrl::fromLocalFile(tono);
         e.importarMusica(wav);
         QTRY_COMPARE(e.pistas().size(), 1);
         e.irA(3);
@@ -255,6 +262,37 @@ private slots:
         QVERIFY(volumen(4) < 0.001f);
         e.quitarMusica();
         QCOMPARE(e.pistas().size(), 1);
+    }
+
+    void velocidadSinCambiarElTono()
+    {
+        // Un tono de 440 Hz; al doble o a la mitad de velocidad debe seguir siendo de 440 Hz y no tener cortes.
+        const QString ruta = m_dir.filePath("la.wav");
+        escribirWav(ruta, 4, [](int i) { return qint16(12000 * std::sin(i * 2 * std::numbers::pi * 440 / 48000)); });
+        auto nivel = [](const std::vector<float> &b) {
+            double e = 0;
+            for (size_t i = 0; i < b.size(); i += 2)
+                e += b[i] * b[i];
+            return std::sqrt(e * 2 / double(b.size()));
+        };
+        std::vector<float> original(48000 * 2);
+        LectorAudio(ruta).leer(4800, 48000, original.data());
+        for (const double v : {0.5, 1.7, 2.0}) {
+            LectorAudio l(ruta);
+            Estirador e(&l, 4800, v);
+            std::vector<float> b(48000 * 2);
+            for (int i = 0; i < 48000; i += 480)
+                e.leer(i, 480, b.data() + i * 2);
+            int cruces = 0;
+            float brinco = 0;
+            for (size_t i = 1; i < 48000; ++i) {
+                cruces += b[i * 2 - 2] < 0 && b[i * 2] >= 0;
+                brinco = std::max(brinco, std::abs(b[i * 2] - b[i * 2 - 2]));
+            }
+            QVERIFY2(std::abs(cruces - 440) <= 2, qPrintable(QString::number(cruces)));
+            QVERIFY2(std::abs(nivel(b) / nivel(original) - 1) < 0.03, qPrintable(QString::number(nivel(b))));
+            QVERIFY2(brinco < 0.03f, qPrintable(QString::number(brinco)));
+        }
     }
 
     void imagenesMarcaYRespaldo()

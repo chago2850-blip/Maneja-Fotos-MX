@@ -37,7 +37,7 @@ Mezclador::Mezclador(const Proyecto &p)
             continue;
         m_tramos.push_back({m->ruta, inicio, fin, aMuestras(a.entrada), a.repetir ? largo : 0,
                             std::max(minimo, aMuestras(a.subida)), std::max(minimo, aMuestras(a.bajada)), a.volumen,
-                            a.curva, a.atenuar, {}});
+                            a.curva, a.atenuar, 1, {}, {}});
     }
 
     const QList<qint64> inicios = p.inicios();
@@ -47,13 +47,12 @@ Mezclador::Mezclador(const Proyecto &p)
             const Medio *m = c.tipo == TipoCapa::Video ? p.medio(c.medio) : nullptr;
             if (!m || !m->tieneAudio || c.silencio || !c.visible || c.volumen <= 0)
                 continue;
-            const qint64 salida = c.salida > 0 ? std::min(c.salida, m->duracion) : m->duracion;
-            const qint64 dura = std::min(d.duracion, salida - c.entrada);
+            const qint64 dura = std::min(d.duracion, c.duracionVideo(m->duracion));
             if (dura <= 0)
                 continue;
             m_tramos.push_back({m->ruta, aMuestras(inicios[i]), aMuestras(inicios[i] + dura), aMuestras(c.entrada), 0,
                                 std::max(minimo, aMuestras(p.solape(i))), std::max(minimo, aMuestras(p.solape(i + 1))),
-                                c.volumen, 1.0, 0, {}});
+                                c.volumen, 1.0, 0, c.velocidad, {}, {}});
             m_voces.emplace_back(m_tramos.back().inicio, m_tramos.back().fin);
         }
     }
@@ -86,8 +85,10 @@ void Mezclador::leer(qint64 desde, int n, float *salida)
         const qint64 b = std::min(desde + n, t.fin);
         if (a >= b || t.falla) {
             // Un tramo que ya pasó no necesita mantener su archivo abierto.
-            if (desde >= t.fin || desde + n + muestreo < t.inicio)
+            if (desde >= t.fin || desde + n + muestreo < t.inicio) {
+                t.estirador.reset();
                 t.lector.reset();
+            }
             continue;
         }
         try {
@@ -100,7 +101,13 @@ void Mezclador::leer(qint64 desde, int n, float *salida)
                     rel %= t.vuelta;
                     k = std::min(k, t.vuelta - rel);
                 }
-                t.lector->leer(t.entrada + rel, int(k), m_buf.data());
+                if (t.velocidad == 1) {
+                    t.lector->leer(t.entrada + rel, int(k), m_buf.data());
+                } else {
+                    if (!t.estirador)
+                        t.estirador = std::make_unique<Estirador>(t.lector.get(), t.entrada, t.velocidad);
+                    t.estirador->leer(rel, int(k), m_buf.data());
+                }
                 float *s = salida + (a - desde) * 2;
                 // La curva cambia despacio: se calcula cada tantas muestras y se une con rectas.
                 constexpr qint64 paso = 128;

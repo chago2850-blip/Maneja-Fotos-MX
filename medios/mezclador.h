@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "estirador.h"
 #include "lectores.h"
 
 #include <map>
@@ -25,7 +26,9 @@ private:
         double volumen;
         Animable curva = 1.0;
         double atenuar = 0;
+        double velocidad = 1;
         std::unique_ptr<LectorAudio> lector;
+        std::unique_ptr<Estirador> estirador; // si la velocidad no es la normal
         bool falla = false;
     };
     float ganancia(const Tramo &t, qint64 muestra) const; // curva y atenuación, sin las rampas

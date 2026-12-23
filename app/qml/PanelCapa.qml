@@ -389,6 +389,21 @@ ColumnLayout {
         Seccion { text: qsTr("Video") }
         Deslizador { nombre: qsTr("Empieza en"); valor: raiz.capa.entrada ?? 0; a: raiz.capa.largo ?? 1; decimales: 1; unidad: "s"; onCambio: v => Editor.cambiarCapa("entrada", v) }
         Deslizador { nombre: qsTr("Termina en"); valor: raiz.capa.salida ?? 0; a: raiz.capa.largo ?? 1; decimales: 1; unidad: "s"; onCambio: v => Editor.cambiarCapa("salida", v) }
+        Rotulo { text: qsTr("Velocidad") }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 4
+            Repeater {
+                model: [0.25, 0.5, 1, 1.5, 2, 4]
+                Boton {
+                    required property real modelData
+                    text: modelData + "×"
+                    checked: raiz.capa.velocidad === modelData
+                    onClicked: Editor.cambiarCapa("velocidad", modelData)
+                }
+            }
+        }
+        Deslizador { nombre: qsTr("Velocidad exacta"); valor: raiz.capa.velocidad ?? 1; de: 0.1; a: 10; decimales: 2; unidad: "×"; neutro: 1; onCambio: v => Editor.cambiarCapa("velocidad", v) }
         Deslizador { visible: raiz.capa.conSonido ?? false; enabled: !raiz.capa.silencio; nombre: qsTr("Volumen"); valor: raiz.capa.volumen ?? 1; a: 2; factor: 100; unidad: "%"; neutro: 1; onCambio: v => Editor.cambiarCapa("volumen", v) }
         Interruptor { visible: raiz.capa.conSonido ?? false; text: qsTr("Sin sonido"); valor: raiz.capa.silencio ?? false; onCambio: v => Editor.cambiarCapa("silencio", v) }
     }

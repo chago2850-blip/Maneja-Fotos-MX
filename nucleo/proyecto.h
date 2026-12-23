@@ -139,6 +139,8 @@ struct Relleno {
     bool operator==(const Relleno &) const = default;
 };
 
+constexpr double velocidadMinima = 0.1, velocidadMaxima = 10;
+
 // Vuelve transparente un color, como el fondo verde de un video.
 struct ClaveColor {
     bool activa = false;
@@ -176,10 +178,17 @@ struct Capa {
     // Solo video
     qint64 entrada = 0;
     qint64 salida = 0; // 0: hasta el final
+    double velocidad = 1.0; // 2: el doble de rápido
     double volumen = 1.0;
     bool silencio = false;
     QJsonObject extra;
 
+    // Cuánto se ve el tramo elegido, a su velocidad.
+    qint64 duracionVideo(qint64 largo) const
+    {
+        const qint64 fin = salida > 0 ? std::min(salida, largo) : largo;
+        return std::max<qint64>(0, qint64(double(fin - entrada) / velocidad));
+    }
     template<typename F> void cadaAnimable(F f) 
     {
         f(x); f(y); f(escala); f(giro); f(opacidad); f(inclinaX); f(inclinaY); f(sesgoX); f(sesgoY);

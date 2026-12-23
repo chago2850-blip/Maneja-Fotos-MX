@@ -992,6 +992,7 @@ QVariantMap Editor::capa() const
             {"entrada", aSegundos(k->entrada)},
             {"salida", aSegundos(k->salida > 0 || !m ? k->salida : m->duracion)},
             {"largo", m ? aSegundos(m->duracion) : 0.0},
+            {"velocidad", k->velocidad},
             {"volumen", k->volumen},
             {"silencio", k->silencio},
             {"conSonido", m && m->tieneAudio}};
@@ -1084,7 +1085,12 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
             k->salida = std::clamp<qint64>(desdeSegundos(n), k->entrada + minimo, std::max(largo, k->entrada + minimo));
         // El video recortado manda en la duración de su diapositiva.
         if (d()->capas.first().id == k->id)
-            d()->cambiarDuracion((k->salida > 0 ? k->salida : largo) - k->entrada);
+            d()->cambiarDuracion(k->duracionVideo(largo));
+    }
+    else if (campo == u"velocidad") {
+        k->velocidad = std::clamp(n, velocidadMinima, velocidadMaxima);
+        if (const Medio *m = m_p.medio(k->medio); m && d()->capas.first().id == k->id)
+            d()->cambiarDuracion(k->duracionVideo(m->duracion));
     }
     else if (campo == u"volumen") k->volumen = std::clamp(n, 0.0, 4.0);
     else if (campo == u"silencio") k->silencio = valor.toBool();

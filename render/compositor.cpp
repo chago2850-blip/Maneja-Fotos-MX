@@ -243,7 +243,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         const QSizeF visto = tamanoBase(c, natural, lienzo) * std::max(0.01, d.escalaMaxima(c));
         const QSizeF completo(visto.width() / c.recorte.width(), visto.height() / c.recorte.height());
         if (c.tipo == TipoCapa::Video) {
-            qint64 tm = c.entrada + t;
+            qint64 tm = c.entrada + qint64(double(t) * c.velocidad);
             const qint64 fin = c.salida > 0 ? std::min(c.salida, m->duracion) : m->duracion;
             tm = std::clamp<qint64>(tm, 0, std::max<qint64>(0, fin - 1)); // al terminar, se queda el último cuadro
             tex = m_almacen->video(c.id, *m, tm, completo.toSize().expandedTo({2, 2}), m_esperar);

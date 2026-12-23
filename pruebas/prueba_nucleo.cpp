@@ -134,6 +134,7 @@ private slots:
         k.tipo = TipoCapa::Color;
         k.relleno = {2, QColor(1, 2, 3, 4), QColor(5, 6, 7), 30};
         k.silueta = {Forma::Flor, 0.1, 0.2, 0.03, QColor(9, 8, 7), 0.5, 0.6};
+        k.velocidad = 1.5;
         k.clave = {true, QColor(1, 2, 3), 0.4, 0.2};
         k.ajustes.temperatura = -0.4;
         k.ajustes.desenfoque.animar(0, 1, desdeSegundos(5));
@@ -158,6 +159,7 @@ private slots:
         QCOMPARE(r.relleno, k.relleno);
         QCOMPARE(r.silueta, k.silueta);
         QCOMPARE(r.clave, k.clave);
+        QCOMPARE(r.velocidad, k.velocidad);
         QCOMPARE(r.ajustes, k.ajustes);
         QCOMPARE(r.inclinaX, k.inclinaX);
         QCOMPARE(r.sesgoY, k.sesgoY);
