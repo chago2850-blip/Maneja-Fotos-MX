@@ -2452,6 +2452,22 @@ void Editor::exportarWeb(const QUrl &archivo, int alto)
     });
 }
 
+void Editor::exportarDvd(const QUrl &archivo, bool pal)
+{
+    const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".iso"));
+    encargar(ruta, QStringLiteral("disco"), [p = m_p, ruta, pal, nombre = titulo()](QOffscreenSurface *s, const auto &avance) {
+        return mf::exportarDvd(p, ruta, nombre, pal, s, avance);
+    });
+}
+
+void Editor::exportarBluRay(const QUrl &carpeta)
+{
+    const QString ruta = rutaLibre(rutaDe(carpeta) + u'/' + titulo());
+    encargar(ruta, QStringLiteral("disco"), [p = m_p, ruta](QOffscreenSurface *s, const auto &avance) {
+        return mf::exportarBluRay(p, ruta, s, avance);
+    });
+}
+
 void Editor::exportarImagenes(const QUrl &destino, int alto, const QString &formato)
 {
     if (!cuenta())

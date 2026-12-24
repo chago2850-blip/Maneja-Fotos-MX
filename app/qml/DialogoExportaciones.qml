@@ -22,9 +22,9 @@ Cuadro {
                 Icono { nombre: fila.modelData.estado === "fallida" ? "alerta" : fila.modelData.tipo === "video" ? "video" : fila.modelData.tipo === "imagenes" ? "foto" : "duplicar"; color: fila.modelData.estado === "fallida" ? Tema.amarillo : Tema.texto }
                 Text { Layout.fillWidth: true; text: fila.modelData.nombre; color: Tema.texto; font.pixelSize: Tema.letra; elide: Text.ElideMiddle }
                 Boton {
-                    visible: fila.modelData.estado === "lista" && fila.modelData.tipo !== "respaldo"
+                    visible: fila.modelData.estado === "lista" && !["respaldo", "disco"].includes(fila.modelData.tipo)
                     principal: true
-                    text: fila.modelData.tipo === "imagenes" ? qsTr("Ver imágenes") : qsTr("Ver video")
+                    text: fila.modelData.tipo === "imagenes" ? qsTr("Ver imágenes") : fila.modelData.tipo === "web" ? qsTr("Ver pase") : qsTr("Ver video")
                     onClicked: Qt.openUrlExternally(fila.modelData.archivo)
                 }
                 Boton {

@@ -59,7 +59,8 @@ QJsonObject guionDelPase(const Proyecto &p)
                 lugares.append(puntos);
             }
             if (std::all_of(lugares.begin(), lugares.end(), [&](const QJsonValue &v) { return v == lugares.first(); }))
-                lugares = {lugares.first()};
+                while (lugares.size() > 1)
+                    lugares.removeLast();
             // Durante una transición manda la diapositiva que ya se ve más.
             b["desde"] = aSegundos(inicio + p.solape(i) / 2);
             b["hasta"] = aSegundos(inicio + d.duracion - p.solape(i + 1) / 2);

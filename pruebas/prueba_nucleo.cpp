@@ -369,7 +369,8 @@ private slots:
         const QJsonArray botones = g["botones"].toArray();
         QCOMPARE(botones.size(), 2); // ni la diapositiva borrada ni la dirección insegura
         QCOMPARE(botones[0]["va"].toInt(), 1);
-        QCOMPARE(botones[0]["lugares"].toArray(), (QJsonArray{QJsonArray{0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0.25, 0.75}}));
+        QCOMPARE(botones[0]["lugares"].toArray().size(), 1);
+        QCOMPARE(botones[0]["lugares"][0].toArray(), (QJsonArray{0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0.25, 0.75}));
         QCOMPARE(botones[1]["web"].toString(), QString("https://ejemplo.mx"));
         QCOMPARE(botones[1]["lugares"].toArray().size(), 50);
         const auto leido = Proyecto::deJson(p.aJson(), {}, nullptr);

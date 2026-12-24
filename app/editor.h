@@ -215,6 +215,8 @@ public:
     Q_INVOKABLE void pasar(int cuantas);
     Q_INVOKABLE void tocarPase(double x, double y);
     Q_INVOKABLE int botonEn(double x, double y) const; // -1 si ahí no hay ninguno
+    Q_INVOKABLE void exportarDvd(const QUrl &archivo, bool pal);
+    Q_INVOKABLE void exportarBluRay(const QUrl &carpeta); // crea dentro otra con el nombre del pase
     Q_INVOKABLE void exportarWeb(const QUrl &archivo, int alto);
     Q_INVOKABLE void agregarColor();
     Q_INVOKABLE void agregarAjuste();

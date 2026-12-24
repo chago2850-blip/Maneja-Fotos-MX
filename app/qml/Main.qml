@@ -81,6 +81,7 @@ ApplicationWindow {
     Action { id: aWeb; text: qsTr("Exportar para el navegador…"); enabled: Editor.cuenta > 0; onTriggered: ventana.guardarEn(paginaWeb, "html") }
     Action { id: aExportaciones; text: qsTr("Ver exportaciones"); enabled: Editor.exportaciones.length > 0; onTriggered: exportaciones.open() }
     Action { id: aImagenes; text: qsTr("Exportar imágenes…"); enabled: aExportar.enabled; onTriggered: imagenes.open() }
+    Action { id: aDisco; text: qsTr("Crear un disco…"); enabled: aExportar.enabled; onTriggered: disco.open() }
     Action { id: aRespaldo; text: qsTr("Respaldar con fotos y música…"); enabled: aExportar.enabled; onTriggered: ventana.guardarEn(respaldo, "zip") }
     Action { id: aAcerca; text: qsTr("Acerca de Maneja-Fotos-MX"); onTriggered: acerca.open() }
     Shortcut { sequences: [StandardKey.Undo]; onActivated: Editor.deshacer() }
@@ -121,6 +122,7 @@ ApplicationWindow {
                     OpcionMenu { action: aExportar }
                     OpcionMenu { action: aWeb }
                     OpcionMenu { action: aImagenes }
+                    OpcionMenu { action: aDisco }
                     OpcionMenu { action: aRespaldo }
                     OpcionMenu { action: aExportaciones }
                     OpcionMenu { action: aAcerca }
@@ -325,6 +327,9 @@ ApplicationWindow {
     // Android no deja escribir varios archivos en una carpeta ajena: ahí las imágenes van en un ZIP.
     FileDialog { id: zipImagenes; fileMode: FileDialog.SaveFile; defaultSuffix: "zip"; nameFilters: ventana.tiposZip; onAccepted: Editor.exportarImagenes(selectedFile, imagenes.alto, imagenes.formato) }
     FolderDialog { id: carpetaImagenes; onAccepted: Editor.exportarImagenes(selectedFolder, imagenes.alto, imagenes.formato) }
+    FileDialog { id: imagenIso; fileMode: FileDialog.SaveFile; defaultSuffix: "iso"; nameFilters: [qsTr("Imagen de disco") + " (*.iso)"]; onAccepted: Editor.exportarDvd(selectedFile, disco.tipo === "pal") }
+    FolderDialog { id: carpetaDisco; onAccepted: Editor.exportarBluRay(selectedFolder) }
+    DialogoDisco { id: disco; onElegido: tipo === "bluray" ? carpetaDisco.open() : ventana.guardarEn(imagenIso, "iso") }
     DialogoImagenes { id: imagenes; onElegido: Editor.movil ? ventana.guardarEn(zipImagenes, "zip") : carpetaImagenes.open() }
     // Propone el nombre del pase, en la carpeta más reciente.
     function guardarEn(dialogo, tipo) {
@@ -444,7 +449,7 @@ ApplicationWindow {
         }
         function onExportacionLista(archivo, tipo) {
             if (!exportaciones.visible)
-                nota.decir(tipo === "imagenes" ? qsTr("Tus imágenes están listas.") : tipo === "respaldo" ? qsTr("Tu respaldo está listo.") : qsTr("Tu video está listo."), false)
+                nota.decir(tipo === "imagenes" ? qsTr("Tus imágenes están listas.") : tipo === "respaldo" ? qsTr("Tu respaldo está listo.") : tipo === "disco" ? qsTr("Tu disco está listo para grabar.") : tipo === "web" ? qsTr("Tu pase para el navegador está listo.") : qsTr("Tu video está listo."), false)
             exportaciones.open()
         }
     }
