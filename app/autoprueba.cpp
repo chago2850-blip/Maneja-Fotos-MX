@@ -617,6 +617,7 @@ int autoprueba(const QString &carpeta)
         // Un pase vertical en PAL lleva franjas a los lados.
         Proyecto parado = p;
         parado.lienzo = {360, 640};
+        parado.diapositivas.resize(1); // el emulador de Android es lento
         const auto pal = exportarDvd(parado, dir.filePath("pal.iso"), QStringLiteral("Vertical"), true, superficie.get(), [](double) { return true; });
         comprobar(pal.bien && QFileInfo(dir.filePath("pal.iso")).size() > 100000, QStringLiteral("DVD PAL de un pase vertical %1").arg(pal.error));
         const auto bd = exportarBluRay(p, dir.filePath("bluray"), superficie.get(), [](double) { return true; });

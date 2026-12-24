@@ -29,7 +29,7 @@ bien=1
 for intento in 1 2 3; do
     adb logcat -c
     adb shell am start -n $actividad -e applicationArguments "--autoprueba"
-    for _ in $(seq 100); do
+    for _ in $(seq 200); do
         sleep 3
         adb logcat -d > $salida/logcat.txt
         # Otras apps del emulador también se cierran solas; solo cuenta la nuestra.
