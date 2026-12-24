@@ -52,4 +52,5 @@ RowLayout {
         }
     }
     Rotulo { text: Editor.reloj(Editor.duracion); font.features: { "tnum": 1 } }
+    Boton { plano: true; icono: "completa"; ayuda: qsTr("Presentar a pantalla completa (F5)"); onClicked: Editor.presentar(true) }
 }

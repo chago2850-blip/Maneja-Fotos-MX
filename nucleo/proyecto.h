@@ -206,6 +206,17 @@ struct ClaveColor {
     bool operator==(const ClaveColor &) const = default;
 };
 
+// Lo que hace una capa al tocarla mientras se presenta el pase.
+enum class TipoAccion { Ninguna, Siguiente, Anterior, IrA, Web, Pausa };
+constexpr int cuantasAcciones = 6;
+struct Accion {
+    TipoAccion tipo = TipoAccion::Ninguna;
+    QString destino; // la diapositiva o la dirección
+    bool operator==(const Accion &) const = default;
+};
+// La dirección si es de una página o un correo; vacía si no se debe abrir.
+QString direccionSegura(const QString &d);
+
 struct Capa {
     QString id;
     QString nombre;
@@ -238,6 +249,7 @@ struct Capa {
     EstiloTexto texto;
     AnimacionTexto animaTexto; // también corta en piezas las imágenes, los videos y los colores
     QList<Modificador> reglas;
+    Accion accion;
     // Solo video
     qint64 entrada = 0;
     qint64 salida = 0; // 0: hasta el final
@@ -299,6 +311,7 @@ struct Diapositiva {
     QColor fondo = Qt::black;
     Transicion transicion; // cómo entra, desde la diapositiva anterior
     QList<Capa> capas; // de atrás hacia adelante
+    bool espera = false; // al presentar, se detiene al final hasta que alguien la toque
     QJsonObject extra;
 
     void cambiarDuracion(qint64 nueva);

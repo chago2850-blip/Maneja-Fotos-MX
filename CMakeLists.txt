@@ -63,6 +63,7 @@ qt_add_library(motor STATIC
     medios/codificador.cpp medios/codificador.h
     render/almacen.cpp render/almacen.h
     render/iconos.cpp render/iconos.h
+    render/paseweb.cpp render/paseweb.h
     render/compositor.cpp render/compositor.h
     render/exportador.cpp render/exportador.h
 )

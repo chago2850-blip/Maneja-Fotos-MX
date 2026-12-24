@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "proyecto.h"
 
+#include <QUrl>
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonArray>
@@ -54,6 +55,8 @@ constexpr const char *fusiones[] = {"normal", "oscurecer", "multiplicar", "quema
 static_assert(std::size(fusiones) == cuantasFusiones);
 constexpr const char *formas[] = {"rectangulo", "circulo", "elipse", "rombo", "hexagono", "estrella", "corazon", "flor"};
 static_assert(std::size(formas) == cuantasFormas);
+constexpr const char *acciones[] = {"ninguna", "siguiente", "anterior", "ir-a", "web", "pausa"};
+static_assert(std::size(acciones) == cuantasAcciones);
 constexpr const char *nombresRegla[] = {"flotar", "vaiven", "mecer", "latir", "girar", "temblar", "parpadear"};
 static_assert(std::size(nombresRegla) == cuantasReglas);
 
@@ -637,6 +640,7 @@ static QJsonObject aJson(const Capa &c)
     for (const Modificador &m : c.reglas)
         reglas.append(QJsonObject{{"regla", nombreDe(m.regla, nombresRegla)}, {"fuerza", m.fuerza}, {"ritmo", m.ritmo}});
     ponerSi(o, "reglas", reglas, !reglas.isEmpty());
+    ponerSi(o, "accion", QJsonObject{{"tipo", nombreDe(c.accion.tipo, acciones)}, {"destino", c.accion.destino}}, c.accion.tipo != TipoAccion::Ninguna);
     ponerSi(o, "trayectoriaCurva", true, c.trayectoriaCurva);
     ponerSi(o, "fusion", nombreDe(c.fusion, fusiones), c.fusion != Fusion::Normal);
     ponerSi(o, "grupo", c.grupo, !c.grupo.isEmpty());
@@ -768,6 +772,7 @@ QJsonObject Proyecto::aJson(const QString &carpeta) const
         t["duracion"] = d.transicion.duracion;
         ponerSi(t, "propia", d.transicion.propia ? d.transicion.propia->aJson() : QJsonObject(), d.transicion.propia.has_value());
         x["transicion"] = t;
+        ponerSi(x, "espera", true, d.espera);
         QJsonArray jc;
         for (const Capa &c : d.capas)
             jc.append(mf::aJson(c));
@@ -858,6 +863,7 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
         d.fondo = QColor::fromString(v["fondo"].toString(QStringLiteral("#000000")));
         if (!d.fondo.isValid())
             d.fondo = Qt::black;
+        d.espera = v["espera"].toBool();
         d.transicion.extra = v["transicion"].toObject();
         d.transicion.tipo = v["transicion"]["tipo"].toString(QStringLiteral("fundido"));
         if (v["transicion"]["propia"].isObject())
@@ -907,6 +913,8 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
                 if (const auto regla = valorDe<Regla>(g["regla"].toString(), nombresRegla); regla && c.reglas.size() < 8)
                     c.reglas.append({*regla, fraccion(g["fuerza"], 0.3), std::clamp(finito(g["ritmo"], 0.5), 0.01, 10.0)});
             c.fusion = valorDe<Fusion>(w["fusion"].toString(), fusiones).value_or(Fusion::Normal);
+            c.accion.tipo = valorDe<TipoAccion>(w["accion"]["tipo"].toString(), acciones).value_or(TipoAccion::Ninguna);
+            c.accion.destino = w["accion"]["destino"].toString();
             c.trayectoriaCurva = w["trayectoriaCurva"].toBool();
             c.grupo = w["grupo"].toString();
             c.mascara = w["mascara"].toString();
@@ -1119,6 +1127,18 @@ Capa *fotoDe(Diapositiva &d)
         if (c.tipo == TipoCapa::Imagen && !c.extra.contains(senaAdorno))
             return &c;
     return nullptr;
+}
+
+QString direccionSegura(const QString &d)
+{
+    const QString t = d.trimmed();
+    if (t.isEmpty())
+        return {};
+    const QUrl u(t.contains(u':') ? t : QStringLiteral("https://") + t, QUrl::TolerantMode);
+    const QString e = u.scheme().toLower();
+    if (!u.isValid() || !(((e == u"https" || e == u"http") && !u.host().isEmpty()) || e == u"mailto"))
+        return {};
+    return u.toString(QUrl::FullyEncoded);
 }
 
 // ---------------------------------------------------------------- Transiciones propias

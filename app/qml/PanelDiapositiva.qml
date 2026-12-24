@@ -27,6 +27,8 @@ ColumnLayout {
         Deslizador { nombre: qsTr("Duración"); valor: raiz.ficha.duracion ?? 0; de: 0.5; a: Math.max(20, valor); decimales: 1; unidad: "s"; neutro: 5; onCambio: v => Editor.cambiarDiapositiva("duracion", v) }
         Boton { text: qsTr("Usar esta duración en todas las fotos"); Layout.fillWidth: true; enabled: Editor.cuenta > 1; onClicked: Editor.aplicarATodas("duracion") }
 
+        Interruptor { text: qsTr("Al presentar, esperar un clic para seguir"); valor: raiz.ficha.espera ?? false; onCambio: v => Editor.cambiarDiapositiva("espera", v) }
+
         Seccion { text: qsTr("Estilo de la foto") }
         Grid {
             id: estilos

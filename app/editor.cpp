@@ -6,8 +6,10 @@
 #include "nucleo/archivo.h"
 #include "render/compositor.h"
 #include "render/iconos.h"
+#include "render/paseweb.h"
 
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -812,6 +814,18 @@ void Editor::latir()
     if (!m_reproductor.activo())
         return;
     m_posicion = m_reproductor.posicion();
+    if (m_presentando) {
+        // Se detiene justo antes de que empiece a entrar la siguiente.
+        const int i = m_p.en(std::min(m_posicion, m_p.duracion() - 1)).a;
+        for (int k : {i - 1, i}) {
+            if (k < 0 || k + 1 >= cuenta() || !m_p.diapositivas[k].espera || k <= m_yaEspero || m_posicion < m_p.inicio(k + 1))
+                continue;
+            m_posicion = m_p.inicio(k + 1) - 1;
+            m_yaEspero = k;
+            pausar();
+            break;
+        }
+    }
     if (m_posicion >= m_p.duracion()) {
         m_posicion = m_p.duracion();
         pausar();
@@ -840,6 +854,7 @@ QVariantMap Editor::diapositiva() const
             {"transicion", x.transicion.tipo},
             {"duracionTransicion", aSegundos(x.transicion.duracion)},
             {"propia", x.transicion.propia ? x.transicion.propia->aJson().toVariantMap() : QVariantMap()},
+            {"espera", x.espera},
             {"solape", aSegundos(m_p.solape(m_actual))}};
 }
 
@@ -862,6 +877,8 @@ void Editor::cambiarDiapositiva(const QString &campo, const QVariant &valor)
         x->transicion.tipo = valor.toString();
     else if (campo == u"duracionTransicion")
         x->transicion.duracion = desdeSegundos(std::max(0.0, valor.toDouble()));
+    else if (campo == u"espera")
+        x->espera = valor.toBool();
     else if (campo == u"nombre")
         x->nombre = valor.toString();
     cambiado();
@@ -952,18 +969,7 @@ void Editor::moverDiapositiva(int de, int a)
 
 // ---------------------------------------------------------------- Capas
 
-QSizeF Editor::natural(const Capa &k) const
-{
-    if (k.tipo == TipoCapa::Texto) {
-        EstiloTexto e = k.texto;
-        e.contenido = textoResuelto(m_p, m_p.diapositivas[m_actual], e.contenido);
-        return Almacen::medirTexto(e, m_p.lienzo);
-    }
-    if (k.tipo == TipoCapa::Color || k.tipo == TipoCapa::Ajuste || k.tipo == TipoCapa::Grupo)
-        return m_p.lienzo;
-    const Medio *m = m_p.medio(k.medio);
-    return m ? QSizeF(m->tamano) : QSizeF();
-}
+QSizeF Editor::natural(const Capa &k) const { return tamanoNatural(m_p, m_p.diapositivas[m_actual], k); }
 
 QVariantMap Editor::capa() const
 {
@@ -1011,6 +1017,9 @@ QVariantMap Editor::capa() const
             {"columnas", k->animaTexto.columnas},
             {"filas", k->animaTexto.filas},
             {"orden", int(k->animaTexto.orden)},
+            {"accion", int(k->accion.tipo)},
+            {"destino", k->accion.destino},
+            {"destinoNumero", numeroDeDiapositiva(k->accion.destino)},
             {"clave", k->clave.activa},
             {"claveColor", k->clave.color},
             {"claveAlcance", k->clave.alcance},
@@ -1113,6 +1122,9 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     else if (campo == u"columnas") k->animaTexto.columnas = std::clamp(valor.toInt(), 1, maximoCortes);
     else if (campo == u"filas") k->animaTexto.filas = std::clamp(valor.toInt(), 1, maximoCortes);
     else if (campo == u"orden") k->animaTexto.orden = OrdenPiezas(std::clamp(valor.toInt(), 0, cuantosOrdenes - 1));
+    else if (campo == u"accion") k->accion = {TipoAccion(std::clamp(valor.toInt(), 0, cuantasAcciones - 1)), {}};
+    else if (campo == u"destino") k->accion.destino = valor.toString();
+    else if (campo == u"destinoNumero") k->accion.destino = m_p.diapositivas[std::clamp(valor.toInt(), 0, cuenta() - 1)].id;
     else if (campo == u"sinAjustes") k->ajustes = {};
     else if (campo == u"fusion") k->fusion = Fusion(std::clamp(valor.toInt(), 0, cuantasFusiones - 1));
     else if (campo == u"forma") k->silueta.forma = Forma(std::clamp(valor.toInt(), 0, cuantasFormas - 1));
@@ -1519,6 +1531,107 @@ void Editor::congelarVideo(double segundos)
         d()->duracion = std::max(d()->duracion, std::min(d()->duracion + dura, m ? k->duracionVideo(m->duracion) : d()->duracion));
     }
     cambiado();
+}
+
+// ---------------------------------------------------------------- Presentar
+
+int Editor::numeroDeDiapositiva(const QString &id) const
+{
+    for (int i = 0; i < cuenta(); ++i)
+        if (m_p.diapositivas[i].id == id)
+            return i;
+    return -1;
+}
+
+QStringList Editor::listaAcciones() const
+{
+    return {tr("No hace nada"), tr("Ir a la siguiente"), tr("Ir a la anterior"), tr("Ir a otra diapositiva"), tr("Abrir una página"), tr("Pausar o seguir")};
+}
+
+QStringList Editor::nombresDeDiapositivas() const
+{
+    QStringList r;
+    for (int i = 0; i < cuenta(); ++i) {
+        const Diapositiva &x = m_p.diapositivas[i];
+        r.append(QString::number(i + 1) + (x.nombre.isEmpty() ? QString() : QStringLiteral(". ") + x.nombre));
+    }
+    return r;
+}
+
+void Editor::presentar(bool si)
+{
+    if (si == m_presentando || (si && !cuenta()))
+        return;
+    m_presentando = si;
+    m_yaEspero = -1;
+    emit presentandoCambio();
+    if (si) {
+        // Desde la diapositiva que se está editando, ya sin la transición anterior.
+        irADiapositiva(std::max(0, m_actual));
+        reproducir();
+    } else {
+        pausar();
+    }
+}
+
+void Editor::irADiapositiva(int i)
+{
+    if (i < 0 || i >= cuenta())
+        return;
+    m_yaEspero = i - 1;
+    irA(aSegundos(m_p.inicio(i) + m_p.solape(i)));
+}
+
+void Editor::pasar(int cuantas)
+{
+    const Instante ahora = m_p.en(std::min(m_posicion, m_p.duracion() - 1));
+    irADiapositiva(std::clamp((ahora.b >= 0 ? ahora.b : ahora.a) + cuantas, 0, cuenta() - 1));
+    if (!m_reproductor.activo())
+        reproducir();
+}
+
+int Editor::botonEn(double px, double py) const
+{
+    const Instante ahora = m_p.en(std::min(m_posicion, m_p.duracion() - 1));
+    const bool entra = ahora.b >= 0 && ahora.avance > 0.5;
+    const int cual = entra ? ahora.b : ahora.a;
+    if (cual < 0)
+        return -1;
+    const Diapositiva &x = m_p.diapositivas[cual];
+    const QPointF punto(px * m_p.lienzo.width(), py * m_p.lienzo.height());
+    for (qsizetype i = x.capas.size(); i-- > 0;) {
+        const Capa &k = x.capas[i];
+        const QSizeF n = tamanoNatural(m_p, x, k);
+        if (k.accion.tipo == TipoAccion::Ninguna || !x.visible(k) || n.isEmpty())
+            continue;
+        if (transformar(x, k, entra ? ahora.tb : ahora.ta, n, m_p.lienzo).map(QPolygonF(QRectF(0, 0, 1, 1))).containsPoint(punto, Qt::WindingFill))
+            return int(i);
+    }
+    return -1;
+}
+
+void Editor::tocarPase(double px, double py)
+{
+    const Instante ahora = m_p.en(std::min(m_posicion, m_p.duracion() - 1));
+    const int i = botonEn(px, py);
+    const Accion a = i < 0 ? Accion{TipoAccion::Pausa, {}} : m_p.diapositivas[ahora.b >= 0 && ahora.avance > 0.5 ? ahora.b : ahora.a].capas[i].accion;
+    switch (a.tipo) {
+    case TipoAccion::Ninguna: break;
+    case TipoAccion::Siguiente: pasar(1); break;
+    case TipoAccion::Anterior: pasar(-1); break;
+    case TipoAccion::IrA:
+        irADiapositiva(numeroDeDiapositiva(a.destino));
+        if (!m_reproductor.activo())
+            reproducir();
+        break;
+    case TipoAccion::Web:
+        if (const QString u = direccionSegura(a.destino); !u.isEmpty()) {
+            pausar();
+            QDesktopServices::openUrl(QUrl(u));
+        }
+        break;
+    case TipoAccion::Pausa: m_reproductor.activo() ? pausar() : reproducir(); break;
+    }
 }
 
 void Editor::agregarColor()
@@ -2314,6 +2427,19 @@ void Editor::exportar(const QUrl &archivo, int alto, int calidad, bool rapido, b
     const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".mp4"));
     encargar(ruta, QStringLiteral("video"), [p = m_p, ruta, a](QOffscreenSurface *s, const auto &avance) {
         return mf::exportar(p, ruta, a, s, avance);
+    });
+}
+
+void Editor::exportarWeb(const QUrl &archivo, int alto)
+{
+    AjustesVideo a;
+    a.tamano = tamanoPara(alto);
+    a.calidad = 22;
+    if (movil())
+        a.velocidad = QStringLiteral("veryfast");
+    const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".html"));
+    encargar(ruta, QStringLiteral("web"), [p = m_p, ruta, a, nombre = titulo()](QOffscreenSurface *s, const auto &avance) {
+        return mf::exportarPaseWeb(p, ruta, nombre, a, s, avance);
     });
 }
 

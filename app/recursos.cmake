@@ -17,6 +17,7 @@ function(mfmx_recursos objetivo)
             "sombreadores/fusion.frag.qsb"
             "sombreadores/mezcla.frag.qsb"
     )
+    qt_add_resources(${objetivo} paseweb PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/recursos" FILES "${CMAKE_SOURCE_DIR}/recursos/pase.html")
     file(GLOB fuentes CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/recursos/fuentes/*.ttf")
     qt_add_resources(${objetivo} fuentes PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/recursos" FILES ${fuentes})
     qt_add_resources(${objetivo} logo PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/recursos" FILES

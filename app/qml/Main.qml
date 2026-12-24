@@ -28,6 +28,28 @@ ApplicationWindow {
             alTerminar(() => Qt.exit(0))
         }
     }
+    // Al presentar, todo lo demás se esconde y la ventana ocupa la pantalla.
+    property int antes: Window.Windowed
+    Connections {
+        target: Editor
+        function onPresentandoChanged() {
+            if (Editor.presentando) {
+                ventana.antes = ventana.visibility
+                ventana.showFullScreen()
+            } else {
+                ventana.visibility = ventana.antes
+            }
+        }
+    }
+    Loader {
+        parent: Overlay.overlay
+        anchors.fill: parent
+        z: 1
+        active: Editor.presentando
+        focus: active
+        sourceComponent: Presentacion {}
+        onLoaded: item.forceActiveFocus()
+    }
     // Pregunta por los cambios sin guardar antes de seguir con otra cosa.
     function alTerminar(accion) {
         if (!Editor.modificado) {
@@ -55,6 +77,8 @@ ApplicationWindow {
     Action { id: aArmar; text: qsTr("Armar el pase…"); enabled: Editor.cuenta > 0; onTriggered: armar.open() }
     Action { id: aTemas; text: qsTr("Temas…"); onTriggered: temas.open() }
     Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0; onTriggered: exportar.open() }
+    Action { id: aPresentar; text: qsTr("Presentar a pantalla completa"); shortcut: "F5"; enabled: Editor.cuenta > 0; onTriggered: Editor.presentar(true) }
+    Action { id: aWeb; text: qsTr("Exportar para el navegador…"); enabled: Editor.cuenta > 0; onTriggered: ventana.guardarEn(paginaWeb, "html") }
     Action { id: aExportaciones; text: qsTr("Ver exportaciones"); enabled: Editor.exportaciones.length > 0; onTriggered: exportaciones.open() }
     Action { id: aImagenes; text: qsTr("Exportar imágenes…"); enabled: aExportar.enabled; onTriggered: imagenes.open() }
     Action { id: aRespaldo; text: qsTr("Respaldar con fotos y música…"); enabled: aExportar.enabled; onTriggered: ventana.guardarEn(respaldo, "zip") }
@@ -62,7 +86,7 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Undo]; onActivated: Editor.deshacer() }
     Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; onActivated: Editor.rehacer() }
     // Con un campo de texto activo, estas teclas son para escribir.
-    readonly property bool escribiendo: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
+    readonly property bool escribiendo: Editor.presentando || activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     Shortcut { enabled: !ventana.escribiendo; sequence: "Space"; onActivated: Editor.reproduciendo ? Editor.pausar() : Editor.reproducir() }
     Shortcut { enabled: !ventana.escribiendo; sequence: "Left"; onActivated: Editor.elegirDiapositiva(Editor.actual - 1) }
     Shortcut { enabled: !ventana.escribiendo; sequence: "Right"; onActivated: Editor.elegirDiapositiva(Editor.actual + 1) }
@@ -93,7 +117,9 @@ ApplicationWindow {
                     OpcionMenu { action: aBuscar }
                     OpcionMenu { action: aArmar }
                     OpcionMenu { action: aTemas }
+                    OpcionMenu { action: aPresentar }
                     OpcionMenu { action: aExportar }
+                    OpcionMenu { action: aWeb }
                     OpcionMenu { action: aImagenes }
                     OpcionMenu { action: aRespaldo }
                     OpcionMenu { action: aExportaciones }
@@ -305,6 +331,7 @@ ApplicationWindow {
         dialogo.open()
     }
     DialogoArmar { id: armar }
+    FileDialog { id: paginaWeb; fileMode: FileDialog.SaveFile; defaultSuffix: "html"; nameFilters: [qsTr("Página web") + " (*.html)"]; onAccepted: Editor.exportarWeb(selectedFile, 1080) }
     DialogoSonidos { id: sonidos }
     DialogoIconos { id: iconos }
     DialogoTemas { id: temas; onPedirPase: paseTema.open() }

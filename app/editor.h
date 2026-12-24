@@ -46,6 +46,9 @@ class Editor : public QObject {
     Q_PROPERTY(QVariantList temas READ temas NOTIFY temasCambio)
     Q_PROPERTY(QVariantList estilosPropios READ estilosPropios NOTIFY temasCambio)
     Q_PROPERTY(QStringList transicionesPropias READ transicionesPropias NOTIFY transicionesPropiasCambio)
+    Q_PROPERTY(QStringList acciones READ listaAcciones CONSTANT)
+    Q_PROPERTY(QStringList nombresDiapositivas READ nombresDeDiapositivas NOTIFY proyectoCambio)
+    Q_PROPERTY(bool presentando READ presentando NOTIFY presentandoCambio)
     Q_PROPERTY(QStringList cortinas READ listaCortinas CONSTANT)
     Q_PROPERTY(bool grabando READ grabando NOTIFY cambioGrabacion)
     Q_PROPERTY(double nivelVoz READ nivelVoz NOTIFY posicionCambio)
@@ -114,6 +117,9 @@ public:
     QVariantList estilosPropios() const { return m_estilos; }
     QStringList transicionesPropias() const;
     QStringList listaCortinas() const;
+    QStringList listaAcciones() const;
+    QStringList nombresDeDiapositivas() const;
+    bool presentando() const { return m_presentando; }
     bool grabando() const { return m_grabador.activo(); }
     double nivelVoz() const { return m_grabador.nivel(); }
     bool buscandoRitmo() const { return m_buscandoRitmo; }
@@ -203,6 +209,12 @@ public:
     Q_INVOKABLE void quitarRegla(int i);
     // Detiene el video un momento, desde el instante que se está viendo.
     Q_INVOKABLE void congelarVideo(double segundos);
+    // Pantalla completa, con los botones que tenga el pase.
+    Q_INVOKABLE void presentar(bool si);
+    Q_INVOKABLE void pasar(int cuantas);
+    Q_INVOKABLE void tocarPase(double x, double y);
+    Q_INVOKABLE int botonEn(double x, double y) const; // -1 si ahí no hay ninguno
+    Q_INVOKABLE void exportarWeb(const QUrl &archivo, int alto);
     Q_INVOKABLE void agregarColor();
     Q_INVOKABLE void agregarAjuste();
     Q_INVOKABLE void copiarCapaATodas();
@@ -260,6 +272,7 @@ public:
 signals:
     void archivoCambio();
     void temasCambio();
+    void presentandoCambio();
     void transicionesPropiasCambio();
     void proyectoCambio();
     void seleccionCambio();
@@ -341,6 +354,10 @@ private:
     QTimer m_autoguardado;
     QString m_carpetaAuto;
     void leerTemas();
+    void irADiapositiva(int i);
+    int numeroDeDiapositiva(const QString &id) const;
+    bool m_presentando = false;
+    int m_yaEspero = -1; // última diapositiva que ya se detuvo a esperar
     QVariantList m_temas, m_estilos;
     QVariantList leerCarpeta(const QString &carpeta) const;
     bool guardarDiseno(Proyecto t, const QString &carpeta, const QString &nombre);

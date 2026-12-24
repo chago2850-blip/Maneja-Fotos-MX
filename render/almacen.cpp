@@ -411,6 +411,19 @@ QSizeF Almacen::medirTexto(const EstiloTexto &e, QSizeF lienzo)
     return acomodar(e, lienzo).tamano * (lienzo.height() / altoReferencia);
 }
 
+QSizeF tamanoNatural(const Proyecto &p, const Diapositiva &d, const Capa &c)
+{
+    if (c.tipo == TipoCapa::Texto) {
+        EstiloTexto e = c.texto;
+        e.contenido = textoResuelto(p, d, e.contenido);
+        return Almacen::medirTexto(e, p.lienzo);
+    }
+    if (c.tipo == TipoCapa::Color || c.tipo == TipoCapa::Ajuste || c.tipo == TipoCapa::Grupo)
+        return p.lienzo;
+    const Medio *m = p.medio(c.medio);
+    return m ? QSizeF(m->tamano) : QSizeF();
+}
+
 Textura Almacen::texto(const EstiloTexto &e, QSizeF lienzo, double detalle)
 {
     const Acomodo a = acomodar(e, lienzo);

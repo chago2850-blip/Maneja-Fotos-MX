@@ -44,6 +44,7 @@ qt_add_qml_module(maneja-fotos-mx
         qml/PanelDiapositiva.qml
         qml/PanelMusica.qml
         qml/Plegable.qml
+        qml/Presentacion.qml
         qml/Rotulo.qml
         qml/Seccion.qml
         qml/Selector.qml

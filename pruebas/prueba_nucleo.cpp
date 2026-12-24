@@ -4,6 +4,7 @@
 #include "nucleo/zip.h"
 #include "render/almacen.h"
 #include "render/iconos.h"
+#include "render/paseweb.h"
 
 #include <QJsonArray>
 #include <QtTest>
@@ -316,6 +317,43 @@ private slots:
         const auto leido = Proyecto::deJson(p.aJson(), {}, nullptr);
         QVERIFY(leido);
         QCOMPARE(*leido->diapositivas[1].transicion.propia, t);
+    }
+
+    void botonesDelPase()
+    {
+        QCOMPARE(direccionSegura("ejemplo.mx/a b"), QString("https://ejemplo.mx/a%20b"));
+        QCOMPARE(direccionSegura("mailto:yo@ejemplo.mx"), QString("mailto:yo@ejemplo.mx"));
+        for (const char *mala : {"javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "", "https://"})
+            QVERIFY2(direccionSegura(mala).isEmpty(), mala);
+
+        Proyecto p = Proyecto::nuevo();
+        auto boton = [](const char *id, Accion a) {
+            Capa c;
+            c.id = id;
+            c.tipo = TipoCapa::Color;
+            c.escala = 0.5;
+            c.accion = a;
+            return c;
+        };
+        Diapositiva a, b;
+        a.id = "a";
+        b.id = "b";
+        a.espera = b.espera = true;
+        a.capas = {boton("1", {TipoAccion::IrA, "b"}), boton("2", {TipoAccion::IrA, "borrada"}), boton("3", {TipoAccion::Web, "javascript:x"})};
+        b.capas = {boton("4", {TipoAccion::Web, "ejemplo.mx"})};
+        b.capas[0].x.animar(-0.5, 0.5, b.duracion);
+        p.diapositivas = {a, b};
+        const QJsonObject g = guionDelPase(p);
+        QCOMPARE(g["diapositivas"].toArray().size(), 2);
+        QCOMPARE(g["esperas"].toArray(), QJsonArray{4}); // la última no espera: ahí termina el pase
+        const QJsonArray botones = g["botones"].toArray();
+        QCOMPARE(botones.size(), 2); // ni la diapositiva borrada ni la dirección insegura
+        QCOMPARE(botones[0]["va"].toInt(), 1);
+        QCOMPARE(botones[0]["lugares"].toArray(), (QJsonArray{QJsonArray{0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0.25, 0.75}}));
+        QCOMPARE(botones[1]["web"].toString(), QString("https://ejemplo.mx"));
+        QCOMPARE(botones[1]["lugares"].toArray().size(), 50);
+        const auto leido = Proyecto::deJson(p.aJson(), {}, nullptr);
+        QVERIFY(leido && leido->diapositivas[0].espera && leido->diapositivas[0].capas[0].accion == a.capas[0].accion);
     }
 
     void textosAutomaticos()

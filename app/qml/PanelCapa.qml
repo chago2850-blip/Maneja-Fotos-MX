@@ -503,6 +503,35 @@ ColumnLayout {
         }
     }
 
+    Plegable {
+        visible: raiz.hay && !raiz.esGrupo && !raiz.esAjuste
+        titulo: qsTr("Botón interactivo")
+        usado: (raiz.capa.accion ?? 0) > 0
+        Rotulo { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Qué pasa al tocar esta capa cuando presentas el pase o lo exportas para el navegador.") }
+        Selector { model: Editor.acciones; currentIndex: raiz.capa.accion ?? 0; Accessible.name: qsTr("Qué hace el botón"); onActivated: i => Editor.cambiarCapa("accion", i) }
+        Selector {
+            visible: raiz.capa.accion === 3
+            model: Editor.nombresDiapositivas
+            currentIndex: raiz.capa.destinoNumero ?? -1
+            Accessible.name: qsTr("A qué diapositiva va")
+            onActivated: i => Editor.cambiarCapa("destinoNumero", i)
+        }
+        TextField {
+            visible: raiz.capa.accion === 4
+            Layout.fillWidth: true
+            implicitHeight: Tema.alto + 4
+            text: raiz.capa.destino ?? ""
+            placeholderText: "https://"
+            placeholderTextColor: Tema.tenue
+            color: Tema.texto
+            font.pixelSize: Tema.letra
+            inputMethodHints: Qt.ImhUrlCharactersOnly
+            Accessible.name: qsTr("Dirección de la página")
+            background: Rectangle { radius: Tema.radio; color: Tema.mesa; border.color: parent.activeFocus ? Tema.amarillo : Tema.borde }
+            onTextEdited: Editor.cambiarCapa("destino", text)
+        }
+    }
+
     // ---------------------------------------------------------- Recorte
     Plegable {
         id: recorte

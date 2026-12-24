@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Maneja-Fotos-MX">
+<title>@TITULO@</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+#marco { position: absolute; inset: 0; margin: auto; }
+video { width: 100%; height: 100%; display: block; }
+#marco.boton { cursor: pointer; }
+button { font: inherit; border: 0; cursor: pointer; color: #fff; }
+#ver { position: absolute; inset: 0; width: 100%; background: rgba(28, 16, 26, .72); font-size: clamp(20px, 4vw, 40px); font-weight: 600; }
+#ver::before { content: ""; display: block; width: 0; margin: 0 auto .6em; border: solid transparent; border-width: 1.1em 0 1.1em 1.8em; border-left-color: #f7c331; }
+#completa { position: absolute; right: 12px; bottom: 12px; padding: 10px 14px; border-radius: 8px; background: rgba(28, 16, 26, .7); font-size: 14px; opacity: 0; transition: opacity .2s; }
+body.mueve #completa, #completa:focus-visible { opacity: 1; }
+#seguir { position: absolute; left: 0; right: 0; bottom: 5%; text-align: center; color: #fff; text-shadow: 0 1px 6px #000; font-size: 16px; pointer-events: none; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="marco"><video playsinline preload="auto"></video>
+<div id="seguir" hidden>@SEGUIR@</div></div>
+<button id="completa">@COMPLETA@</button>
+<button id="ver">@VER@</button>
+@VIDEO@
+<script>
+"use strict"
+const g = @GUION@
+const $ = id => document.getElementById(id)
+const marco = $("marco"), video = document.querySelector("video")
+
+// El video viene escrito en la página; se arma en la memoria.
+const partes = [...document.querySelectorAll("script.v")].map(s => {
+    const texto = atob(s.textContent), b = new Uint8Array(texto.length)
+    for (let i = 0; i < texto.length; ++i)
+        b[i] = texto.charCodeAt(i)
+    s.remove()
+    return b
+})
+video.src = URL.createObjectURL(new Blob(partes, { type: "video/mp4" }))
+
+function acomodar() {
+    const e = Math.min(innerWidth / g.ancho, innerHeight / g.alto)
+    marco.style.width = g.ancho * e + "px"
+    marco.style.height = g.alto * e + "px"
+}
+addEventListener("resize", acomodar)
+acomodar()
+
+let paro = -1 // hasta qué espera ya se detuvo
+function irA(i) {
+    const t = g.diapositivas[Math.max(0, Math.min(g.diapositivas.length - 1, i))]
+    paro = g.esperas.filter(e => e <= t + 0.001).length - 1
+    video.currentTime = t + 0.001
+    seguir()
+}
+function actual() { return Math.max(0, g.diapositivas.filter(t => t <= video.currentTime + 0.01).length - 1) }
+function seguir() {
+    $("ver").hidden = $("seguir").hidden = true
+    if (video.ended)
+        paro = -1
+    video.play()
+}
+function alternar() { video.paused ? seguir() : video.pause() }
+
+function vigilar() {
+    const k = paro + 1
+    if (!video.paused && k < g.esperas.length && video.currentTime >= g.esperas[k] - 0.02) {
+        paro = k
+        video.pause()
+        video.currentTime = g.esperas[k] - 0.02
+        $("seguir").hidden = false
+    }
+    requestAnimationFrame(vigilar)
+}
+vigilar()
+
+function dentro(p, x, y) {
+    let si = false
+    for (let i = 0, j = 3; i < 4; j = i++) {
+        const xi = p[i * 2], yi = p[i * 2 + 1], xj = p[j * 2], yj = p[j * 2 + 1]
+        if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi)
+            si = !si
+    }
+    return si
+}
+function botonEn(m) {
+    const r = marco.getBoundingClientRect(), x = (m.clientX - r.left) / r.width, y = (m.clientY - r.top) / r.height
+    const t = video.currentTime
+    return g.botones.findLast(b => t >= b.desde && t < b.hasta + 0.03
+        && dentro(b.lugares[Math.max(0, Math.min(b.lugares.length - 1, Math.floor((t - b.inicio) * 10)))], x, y))
+}
+marco.addEventListener("click", m => {
+    const b = botonEn(m)
+    if (!b || b.pausa)
+        alternar()
+    else if (b.web) {
+        video.pause()
+        window.open(b.web, "_blank", "noopener")
+    } else
+        irA(b.va ?? actual() + b.pasa)
+})
+let quieto
+addEventListener("mousemove", m => {
+    marco.classList.toggle("boton", !!botonEn(m))
+    document.body.classList.add("mueve")
+    clearTimeout(quieto)
+    quieto = setTimeout(() => document.body.classList.remove("mueve"), 2000)
+})
+$("ver").addEventListener("click", seguir)
+function completa() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.() }
+$("completa").addEventListener("click", completa)
+addEventListener("keydown", e => {
+    if (e.key === "ArrowRight" || e.key === "PageDown") irA(actual() + 1)
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") irA(actual() - 1)
+    else if (e.key === " ") alternar()
+    else if (e.key === "f") completa()
+    else return
+    e.preventDefault()
+})
+</script>
+</body>
+</html>

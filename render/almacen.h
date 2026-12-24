@@ -56,6 +56,8 @@ private:
     QThreadPool m_hilos;
 };
 
+// Tamaño propio de una capa: el de su medio, el de su texto o el del lienzo.
+QSizeF tamanoNatural(const Proyecto &p, const Diapositiva &d, const Capa &c);
 // Con `lineal` devuelve el formato de Textura; sin él, una imagen común para QPainter.
 // Zonas de cada letra, palabra o renglón de un título, en fracciones de su tamaño. Las lee en orden.
 QList<QRectF> piezasTexto(const EstiloTexto &e, QSizeF lienzo, PiezaTexto pieza);

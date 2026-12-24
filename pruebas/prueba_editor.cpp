@@ -349,6 +349,39 @@ private slots:
             QVERIFY(x.toMap()["id"] != id);
     }
 
+    void presentarConBotones()
+    {
+        Editor e(nullptr);
+        e.importar({m_fotos[0], m_fotos[1], m_fotos[2]});
+        QVERIFY(esperarImportacion(e, 3));
+        e.elegirDiapositiva(0);
+        e.cambiarDiapositiva("duracion", 1.0);
+        e.cambiarDiapositiva("espera", true);
+        e.agregarIcono("flecha");
+        e.cambiarCapa("accion", int(TipoAccion::IrA));
+        e.cambiarCapa("destinoNumero", 2);
+        QCOMPARE(e.capa()["destinoNumero"].toInt(), 2);
+        e.presentar(true);
+        QVERIFY(e.presentando() && e.reproduciendo());
+        QVERIFY(e.botonEn(0.5, 0.5) >= 0);
+        QCOMPARE(e.botonEn(0.05, 0.05), -1);
+        // Se detiene sola antes de la segunda.
+        QTRY_VERIFY_WITH_TIMEOUT((e.latir(), !e.reproduciendo()), 4000);
+        QVERIFY(e.posicion() < 1.01 && e.posicion() > 0.4);
+        e.tocarPase(0.05, 0.05); // fuera del botón: sigue
+        QVERIFY(e.reproduciendo());
+        QTest::qWait(100);
+        e.latir();
+        QVERIFY(e.reproduciendo());
+        e.pasar(-5);
+        QCOMPARE(e.actual(), 0);
+        e.tocarPase(0.5, 0.5);
+        QCOMPARE(e.actual(), 2);
+        QVERIFY(e.reproduciendo());
+        e.presentar(false);
+        QVERIFY(!e.presentando() && !e.reproduciendo());
+    }
+
     void filaDeExportaciones()
     {
         Editor e(nullptr);

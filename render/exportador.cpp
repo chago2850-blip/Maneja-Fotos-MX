@@ -247,8 +247,7 @@ ResultadoExportacion exportar(const Proyecto &p, const QString &ruta, const Ajus
     return r;
 }
 
-// Escribe en un archivo que solo aparece completo; un content:// se escribe directamente.
-static void escribirArchivo(const QString &ruta, const std::function<void(QIODevice *)> &llenar)
+void escribirArchivo(const QString &ruta, const std::function<void(QIODevice *)> &llenar)
 {
     if (ruta.startsWith(u"content:")) {
         QFile f(ruta);

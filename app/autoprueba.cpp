@@ -5,6 +5,7 @@
 #include "nucleo/archivo.h"
 #include "render/compositor.h"
 #include "render/exportador.h"
+#include "render/paseweb.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -514,6 +515,26 @@ int autoprueba(const QString &carpeta)
         } catch (const std::exception &e) {
             comprobar(false, QString::fromUtf8(e.what()));
         }
+    }
+    {
+        Proyecto q = p;
+        for (Diapositiva &d : q.diapositivas)
+            d.espera = true;
+        Capa k;
+        k.id = nuevoId();
+        k.tipo = TipoCapa::Texto;
+        k.texto.icono = QStringLiteral("flecha");
+        k.accion = {TipoAccion::IrA, q.diapositivas[3].id};
+        q.diapositivas[0].capas.append(k);
+        AjustesVideo a;
+        a.tamano = lienzo;
+        a.av1 = true;
+        const QString html = dir.filePath("pase.html");
+        const auto r = exportarPaseWeb(q, html, QStringLiteral("Prueba </script> & más"), a, superficie.get(), [](double) { return true; });
+        QFile f(html);
+        const QByteArray b = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        comprobar(r.bien && b.contains("\"va\":3") && b.contains("Prueba &lt;/script&gt;") && !b.contains("@VIDEO@") && b.size() > 20000,
+                  QStringLiteral("pase para el navegador: %1 KB %2").arg(b.size() / 1024).arg(r.error));
     }
     // Una barra blanca que cruza rápido: con desenfoque de movimiento deja estela, y en el video sus cuadros se funden.
     try {

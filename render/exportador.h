@@ -56,6 +56,9 @@ struct AjustesImagenes {
 // si no, `ruta` es una carpeta que ya existe.
 ResultadoExportacion exportarImagenes(const Proyecto &p, const QString &ruta, const AjustesImagenes &ajustes,
                                       QOffscreenSurface *superficie, const std::function<bool(double)> &avance);
+// Escribe en un archivo que solo aparece completo; un content:// se escribe directamente. Lanza ff::Error.
+void escribirArchivo(const QString &ruta, const std::function<void(QIODevice *)> &llenar);
+
 ResultadoExportacion exportarRespaldo(const Proyecto &p, const QString &ruta, const std::function<bool(double)> &avance);
 
 // Hace en otro hilo cualquiera de las exportaciones de arriba.
