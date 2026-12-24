@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "exportador.h"
 #include "compositor.h"
+#include "medios/disco.h"
 #include "medios/ff.h"
 #include "medios/mezclador.h"
 #include "nucleo/archivo.h"
@@ -8,6 +9,7 @@
 #include <QBuffer>
 #include <QColorSpace>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QImageWriter>
 #include <QSaveFile>
@@ -269,6 +271,93 @@ void escribirArchivo(const QString &ruta, const std::function<void(QIODevice *)>
     llenar(&f);
     if (!f.commit())
         throw ff::Error("No se pudo escribir en el lugar elegido");
+}
+
+// Codifica el pase para un disco y lo entrega a `armar`, que lo empaqueta.
+static ResultadoExportacion exportarDisco(Proyecto p, Disco disco, QSize cuadro, const QString &temporal, QOffscreenSurface *superficie,
+                                          const std::function<bool(double)> &avance,
+                                          const std::function<void(const AjustesVideo &, const std::function<bool(double)> &)> &armar)
+{
+    p.gamaAmplia = false;
+    AjustesVideo a;
+    a.disco = disco;
+    a.cuadro = cuadro;
+    a.calidad = 18;
+#ifdef Q_OS_ANDROID
+    a.velocidad = QStringLiteral("veryfast");
+#endif
+    // Se dibuja con puntos cuadrados y con la forma del pase; el codificador lo acomoda en 16:9.
+    const QSize t = p.lienzo.scaled(disco == Disco::Dvd ? QSize(1280, 720) : cuadro, Qt::KeepAspectRatio);
+    a.tamano = {std::max(2, t.width() & ~1), std::max(2, t.height() & ~1)};
+    a.cuadrosNum = p.cuadrosNum;
+    a.cuadrosDen = p.cuadrosDen;
+    a.segundos = aSegundos(p.duracion());
+    for (int i = 0; i < p.diapositivas.size(); ++i) {
+        const qint64 t = i ? p.inicio(i) + p.solape(i) : 0, dura = p.tiempoDeCuadro(1);
+        const qint64 n = (t + dura - 1) / dura;
+        if (n < p.totalCuadros() && (a.cortes.empty() || n > a.cortes.back()))
+            a.cortes.push_back(n);
+    }
+    ResultadoExportacion r = intentar(p, temporal, a, superficie, [&](double x) { return avance(x * 0.9); });
+    if (!r.bien) {
+        QFile::remove(temporal);
+        return r;
+    }
+    r.bien = false;
+    bool sigue = true;
+    try {
+        armar(a, [&](double x) { return sigue = avance(0.9 + x * 0.1); });
+        r.bien = true;
+        avance(1);
+    } catch (const std::exception &e) {
+        r.cancelada = !sigue;
+        if (sigue)
+            r.error = QString::fromUtf8(e.what());
+    }
+    QFile::remove(temporal);
+    return r;
+}
+
+ResultadoExportacion exportarDvd(const Proyecto &original, const QString &ruta, const QString &nombre, bool pal, QOffscreenSurface *superficie,
+                                 const std::function<bool(double)> &avance)
+{
+    Proyecto p = original;
+    p.cuadrosNum = pal ? 25 : 30000;
+    p.cuadrosDen = pal ? 1 : 1001;
+    const QString temporal = ruta.startsWith(u"content:")
+                                 ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/disco.vob")
+                                 : ruta + QStringLiteral(".vob");
+    return exportarDisco(p, Disco::Dvd, {720, pal ? 576 : 480}, temporal, superficie, avance, [&](const AjustesVideo &a, const auto &sigue) {
+        escribirArchivo(ruta, [&](QIODevice *f) { armarDvd(temporal, f, nombre, a.cortes, pal, sigue); });
+    });
+}
+
+ResultadoExportacion exportarBluRay(const Proyecto &original, const QString &carpeta, QOffscreenSurface *superficie,
+                                    const std::function<bool(double)> &avance)
+{
+    // A 24, 25 o 30 cuadros se guarda en 1080; más rápido, solo cabe en 720.
+    Proyecto p = original;
+    const double c = double(p.cuadrosNum) / p.cuadrosDen;
+    QSize cuadro(1920, 1080);
+    if (c < 24.5) {
+        p.cuadrosNum = 24, p.cuadrosDen = 1;
+    } else if (c < 27) {
+        p.cuadrosNum = 25, p.cuadrosDen = 1;
+    } else if (c < 40) {
+        p.cuadrosNum = 30000, p.cuadrosDen = 1001;
+    } else {
+        cuadro = {1280, 720};
+        p.cuadrosNum = c < 55 ? 50 : 60000, p.cuadrosDen = c < 55 ? 1 : 1001;
+    }
+    if (!QDir().mkpath(carpeta)) {
+        ResultadoExportacion r;
+        r.error = QStringLiteral("No se pudo crear la carpeta del disco");
+        return r;
+    }
+    const QString temporal = QDir(carpeta).filePath(QStringLiteral("video.m2ts"));
+    return exportarDisco(p, Disco::BluRay, cuadro, temporal, superficie, avance, [&](const AjustesVideo &a, const auto &sigue) {
+        armarBluRay(temporal, carpeta, a.cortes, cuadro.height(), a.cuadrosNum, a.cuadrosDen, sigue);
+    });
 }
 
 ResultadoExportacion exportarImagenes(const Proyecto &p, const QString &ruta, const AjustesImagenes &ajustes,

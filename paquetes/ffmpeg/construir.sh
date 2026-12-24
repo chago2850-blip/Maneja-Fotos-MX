@@ -54,8 +54,8 @@ ff_op=(
     --enable-gpl --enable-version3 --enable-libx264 --enable-libdav1d --enable-libsvtav1
     --disable-autodetect --disable-programs --disable-doc --disable-network --disable-debug
     --disable-avdevice --disable-avfilter
-    --disable-encoders --enable-encoder=libx264,libsvtav1,aac,pcm_s16le
-    --disable-muxers --enable-muxer=mp4,mov,wav
+    --disable-encoders --enable-encoder=libx264,libsvtav1,mpeg2video,aac,ac3,pcm_s16le
+    --disable-muxers --enable-muxer=mp4,mov,wav,mpegts,mpeg2dvd
     --pkg-config-flags=--static
 )
 

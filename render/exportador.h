@@ -60,6 +60,13 @@ ResultadoExportacion exportarImagenes(const Proyecto &p, const QString &ruta, co
 // Escribe en un archivo que solo aparece completo; un content:// se escribe directamente. Lanza ff::Error.
 void escribirArchivo(const QString &ruta, const std::function<void(QIODevice *)> &llenar);
 
+// Un disco que empieza solo y tiene un capítulo por diapositiva. DVD: una imagen ISO, en NTSC o PAL.
+// Blu-ray y AVCHD: una carpeta con BDMV y CERTIFICATE, para grabar en un disco o copiar a una memoria.
+ResultadoExportacion exportarDvd(const Proyecto &p, const QString &ruta, const QString &nombre, bool pal, QOffscreenSurface *superficie,
+                                 const std::function<bool(double)> &avance);
+ResultadoExportacion exportarBluRay(const Proyecto &p, const QString &carpeta, QOffscreenSurface *superficie,
+                                    const std::function<bool(double)> &avance);
+
 ResultadoExportacion exportarRespaldo(const Proyecto &p, const QString &ruta, const std::function<bool(double)> &avance);
 
 // Hace en otro hilo cualquiera de las exportaciones de arriba.

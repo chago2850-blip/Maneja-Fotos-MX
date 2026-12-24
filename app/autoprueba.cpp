@@ -603,6 +603,16 @@ int autoprueba(const QString &carpeta)
         comprobar(r.bien && colr > 0 && b.mid(colr + 8, 2) == QByteArray("\0\x0c", 2),
                   QStringLiteral("video marcado como Display P3 %1").arg(r.error));
     }
+    {
+        bool terminoIso = false;
+        const auto dvd = exportarDvd(p, dir.filePath("disco.iso"), QStringLiteral("Mañana de café"), false, superficie.get(),
+                                     [&](double x) { terminoIso = x >= 1; return true; });
+        comprobar(dvd.bien && terminoIso && !QFile::exists(dir.filePath("disco.iso.vob")),
+                  QStringLiteral("DVD: %1 KB %2").arg(QFileInfo(dir.filePath("disco.iso")).size() / 1024).arg(dvd.error));
+        const auto bd = exportarBluRay(p, dir.filePath("bluray"), superficie.get(), [](double) { return true; });
+        comprobar(bd.bien && QFileInfo(dir.filePath("bluray/BDMV/STREAM/00000.m2ts")).size() % 6144 == 0,
+                  QStringLiteral("Blu-ray: %1").arg(bd.error));
+    }
     // Una barra blanca que cruza rápido: con desenfoque de movimiento deja estela, y en el video sus cuadros se funden.
     try {
         Proyecto q = Proyecto::nuevo();

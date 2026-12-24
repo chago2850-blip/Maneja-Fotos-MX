@@ -57,6 +57,8 @@ qt_add_library(motor STATIC
     medios/ff.h
     medios/lectores.cpp medios/lectores.h
     medios/estirador.cpp medios/estirador.h
+    medios/disco.cpp medios/disco.h
+    medios/imagendisco.cpp medios/imagendisco.h
     medios/rango.cpp medios/rango.h
     medios/ritmo.cpp medios/ritmo.h
     medios/sonidos.cpp medios/sonidos.h
