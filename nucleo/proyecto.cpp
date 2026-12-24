@@ -290,8 +290,11 @@ Animable Animable::deJson(const QJsonValue &j, double omision)
 void Diapositiva::cambiarDuracion(qint64 nueva)
 {
     nueva = std::max(duracionMinima, nueva);
-    for (Capa &c : capas)
+    for (Capa &c : capas) {
         c.cadaAnimable([&](Animable &a) { a.reescalar(duracion, nueva); });
+        for (qint64 *q : {&c.desde, &c.hasta})
+            *q = qint64(double(*q) * double(nueva) / double(duracion));
+    }
     duracion = nueva;
 }
 
@@ -325,7 +328,11 @@ bool Diapositiva::cabeEn(const Capa &c, const QString &grupo) const
 
 double Diapositiva::opacidad(const Capa &c, qint64 t) const
 {
-    auto una = [t](const Capa &k) { return std::clamp(k.opacidad.en(t), 0.0, 1.0) * estadoDeReglas(k.reglas, t).opacidad; };
+    auto una = [&](const Capa &k) {
+        if (t < k.desde || (k.hasta > k.desde && t >= k.hasta))
+            return 0.0;
+        return std::clamp(k.opacidad.en(t), 0.0, 1.0) * estadoDeReglas(k.reglas, t).opacidad;
+    };
     double o = una(c);
     for (const Capa *g : grupos(c))
         o *= una(*g);
@@ -665,6 +672,7 @@ static QJsonObject aJson(const Capa &c)
         r["color2"] = c.relleno.color2.name(QColor::HexArgb);
         r["angulo"] = c.relleno.angulo;
         o["relleno"] = r;
+        ponerSi(o, "franja", QJsonArray{c.franja.width(), c.franja.height()}, c.franja != QSizeF(1, 1));
     }
     o["recorte"] = QJsonArray{c.recorte.x(), c.recorte.y(), c.recorte.width(), c.recorte.height()};
     if (c.tipo == TipoCapa::Texto) {
@@ -678,6 +686,18 @@ static QJsonObject aJson(const Capa &c)
         t["negrita"] = c.texto.negrita;
         t["cursiva"] = c.texto.cursiva;
         t["sombra"] = c.texto.sombra;
+        const EstiloTexto &e = c.texto, base;
+        ponerSi(t, "acabado", e.acabado, e.acabado != 0);
+        ponerSi(t, "color2", e.color2.name(QColor::HexArgb), e.color2 != base.color2);
+        ponerSi(t, "contorno", e.contorno, e.contorno != 0);
+        ponerSi(t, "colorContorno", e.colorContorno.name(QColor::HexArgb), e.colorContorno != base.colorContorno);
+        ponerSi(t, "espaciado", e.espaciado, e.espaciado != 0);
+        ponerSi(t, "resplandor", e.resplandor, e.resplandor != 0);
+        ponerSi(t, "colorResplandor", e.colorResplandor.name(QColor::HexArgb), e.colorResplandor != base.colorResplandor);
+        ponerSi(t, "caja", e.caja.name(QColor::HexArgb), e.caja.alpha() > 0);
+        ponerSi(t, "esquinasCaja", e.esquinasCaja, e.esquinasCaja != 0);
+        ponerSi(t, "anclado", true, e.anclado);
+        ponerSi(t, "corrido", true, e.corrido);
         o["texto"] = t;
     } else if (c.tipo == TipoCapa::Imagen || c.tipo == TipoCapa::Video) {
         o["medio"] = c.medio;
@@ -688,12 +708,16 @@ static QJsonObject aJson(const Capa &c)
         o["volumen"] = c.volumen;
         o["silencio"] = c.silencio;
     }
+    ponerSi(o, "desde", c.desde, c.desde > 0);
+    ponerSi(o, "hasta", c.hasta, c.hasta > 0);
     ponerSi(o, "velocidad", c.velocidad, c.velocidad != 1);
     if (c.animaTexto.activa())
         o["animaTexto"] = QJsonObject{{"entra", int(c.animaTexto.entra)}, {"sale", int(c.animaTexto.sale)},
                                       {"pieza", int(c.animaTexto.pieza)}, {"columnas", c.animaTexto.columnas}, {"filas", c.animaTexto.filas},
                                       {"orden", int(c.animaTexto.orden)}, {"duraEntrada", c.animaTexto.duraEntrada},
-                                      {"duraSalida", c.animaTexto.duraSalida}};
+                                      {"duraSalida", c.animaTexto.duraSalida},
+                                      {"queda", int(c.animaTexto.queda)}, {"fuerza", c.animaTexto.fuerza}, {"ritmo", c.animaTexto.ritmo},
+                                      {"recorrido", int(c.animaTexto.recorrido)}};
     else
         o.remove("animaTexto");
     if (c.clave.activa)
@@ -943,6 +967,8 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.relleno.color1 = colorDe(re["color1"], c.relleno.color1);
             c.relleno.color2 = colorDe(re["color2"], c.relleno.color2);
             c.relleno.angulo = finito(re["angulo"], c.relleno.angulo);
+            if (const QJsonArray f = w["franja"].toArray(); f.size() == 2)
+                c.franja = {std::clamp(finito(f[0], 1), 0.001, 1.0), std::clamp(finito(f[1], 1), 0.001, 1.0)};
             const QJsonArray r = w["recorte"].toArray();
             if (r.size() == 4) {
                 const QRectF q = QRectF(finito(r[0], 0), finito(r[1], 0), finito(r[2], 1), finito(r[3], 1))
@@ -961,6 +987,19 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.texto.negrita = t["negrita"].toBool(true);
             c.texto.cursiva = t["cursiva"].toBool();
             c.texto.sombra = t["sombra"].toBool(true);
+            c.texto.acabado = std::clamp(t["acabado"].toInt(), 0, 3);
+            c.texto.color2 = colorDe(t["color2"], c.texto.color2);
+            c.texto.contorno = std::clamp(finito(t["contorno"], 0), 0.0, 0.2);
+            c.texto.colorContorno = colorDe(t["colorContorno"], c.texto.colorContorno);
+            c.texto.espaciado = std::clamp(finito(t["espaciado"], 0), -0.1, 1.0);
+            c.texto.resplandor = std::clamp(finito(t["resplandor"], 0), 0.0, 1.0);
+            c.texto.colorResplandor = colorDe(t["colorResplandor"], c.texto.colorResplandor);
+            c.texto.caja = colorDe(t["caja"], c.texto.caja);
+            c.texto.esquinasCaja = std::clamp(finito(t["esquinasCaja"], 0), 0.0, 1.0);
+            c.texto.anclado = t["anclado"].toBool();
+            c.texto.corrido = t["corrido"].toBool();
+            c.desde = std::max<qint64>(0, tiempo(w["desde"], 0));
+            c.hasta = std::max<qint64>(0, tiempo(w["hasta"], 0));
             const QJsonValue at = w["animaTexto"];
             c.animaTexto.entra = MovimientoTexto(std::clamp(at["entra"].toInt(), 0, cuantosMovimientosTexto - 1));
             c.animaTexto.sale = MovimientoTexto(std::clamp(at["sale"].toInt(), 0, cuantosMovimientosTexto - 1));
@@ -970,6 +1009,10 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.animaTexto.orden = OrdenPiezas(std::clamp(at["orden"].toInt(), 0, cuantosOrdenes - 1));
             c.animaTexto.duraEntrada = tiempo(at["duraEntrada"], c.animaTexto.duraEntrada);
             c.animaTexto.duraSalida = tiempo(at["duraSalida"], c.animaTexto.duraSalida);
+            c.animaTexto.queda = Permanencia(std::clamp(at["queda"].toInt(), 0, cuantasPermanencias - 1));
+            c.animaTexto.fuerza = std::clamp(finito(at["fuerza"], c.animaTexto.fuerza), 0.0, 1.0);
+            c.animaTexto.ritmo = std::clamp(finito(at["ritmo"], c.animaTexto.ritmo), 0.02, 4.0);
+            c.animaTexto.recorrido = Recorrido(std::clamp(at["recorrido"].toInt(), 0, cuantosRecorridos - 1));
             c.entrada = tiempo(w["entrada"], 0);
             c.salida = tiempo(w["salida"], 0);
             c.volumen = std::clamp(finito(w["volumen"], 1), 0.0, 4.0);
@@ -1073,49 +1116,6 @@ EstadoRegla estadoDeReglas(const QList<Modificador> &reglas, qint64 t)
         case Regla::Parpadear: r.opacidad *= 1 - f * (0.5 - 0.5 * std::cos(fase)); break;
         }
     }
-    return r;
-}
-
-EstadoPieza estadoDePieza(const AnimacionTexto &a, double turno, int total, qint64 t, qint64 duracion)
-{
-    EstadoPieza r;
-    // `falta` va de 1, fuera de lugar, a 0, en su lugar.
-    auto aplicar = [&](MovimientoTexto m, double falta, double sentido) {
-        if (falta <= 0)
-            return;
-        const double f = falta * falta;
-        switch (m) {
-        case MovimientoTexto::Ninguno: return;
-        case MovimientoTexto::Aparecer: break;
-        case MovimientoTexto::Subir: r.dy += 0.8 * f * sentido; break;
-        case MovimientoTexto::Bajar: r.dy -= 0.8 * f * sentido; break;
-        case MovimientoTexto::Lateral: r.dx += 1.2 * f * sentido; break;
-        case MovimientoTexto::Crecer: r.escala *= 1 - f; break;
-        case MovimientoTexto::Girar:
-            r.giro += 90 * f * sentido;
-            r.escala *= 1 - 0.5 * f;
-            break;
-        case MovimientoTexto::Escribir:
-            r.opacidad = 0;
-            return;
-        }
-        r.opacidad *= 1 - falta;
-    };
-    // Las piezas se mueven una tras otra, pero cada una empieza antes de que termine la anterior.
-    auto falta = [&](MovimientoTexto m, double pasado, qint64 dura) {
-        if (m == MovimientoTexto::Ninguno)
-            return 0.0;
-        const double d = double(std::clamp<qint64>(dura, 1, std::max<qint64>(1, duracion / 2)));
-        const double una = m == MovimientoTexto::Escribir ? d / total : total > 1 ? d * std::max(0.35, 1.0 / total) : d;
-        const double empieza = (d - una) * turno;
-        const double avance = (pasado - empieza) / una;
-        return m == MovimientoTexto::Escribir ? (avance > 0 ? 0.0 : 1.0) : 1 - std::clamp(avance, 0.0, 1.0);
-    };
-    aplicar(a.entra, falta(a.entra, double(t), a.duraEntrada), 1);
-    // Salen en el mismo orden en que entraron; la última termina justo al final.
-    const qint64 d = std::clamp<qint64>(a.duraSalida, 1, std::max<qint64>(1, duracion / 2));
-    if (a.sale != MovimientoTexto::Ninguno && t > duracion - d)
-        aplicar(a.sale, 1 - falta(a.sale, double(t - (duracion - d)), a.duraSalida), -1);
     return r;
 }
 
@@ -1434,7 +1434,9 @@ QSizeF tamanoBase(const Capa &capa, QSizeF natural, QSizeF lienzo)
 {
     if (capa.tipo == TipoCapa::Texto)
         return natural; // el texto ya se mide en píxeles del lienzo
-    if (capa.tipo == TipoCapa::Color || capa.tipo == TipoCapa::Grupo || capa.tipo == TipoCapa::Ajuste)
+    if (capa.tipo == TipoCapa::Color)
+        return {lienzo.width() * capa.franja.width(), lienzo.height() * capa.franja.height()};
+    if (capa.tipo == TipoCapa::Grupo || capa.tipo == TipoCapa::Ajuste)
         return lienzo;
     const QSizeF visible(natural.width() * capa.recorte.width(), natural.height() * capa.recorte.height());
     if (visible.isEmpty())
@@ -1453,14 +1455,8 @@ static QTransform movimiento(const Capa &c, qint64 t, QSizeF lienzo)
     const double e = c.escala.en(t) * regla.escala;
     m.scale(e, e);
     const double ix = std::clamp(c.inclinaX.en(t), -85.0, 85.0), iy = std::clamp(c.inclinaY.en(t), -85.0, 85.0);
-    if (ix != 0 || iy != 0) {
-        // Giro sobre los ejes horizontal y vertical, visto desde una cámara a distancia fija.
-        const double a = qDegreesToRadians(iy), b = qDegreesToRadians(ix);
-        const double lejos = 1.6 * std::max(lienzo.width(), lienzo.height());
-        m = QTransform(std::cos(a), std::sin(a) * std::sin(b), std::sin(a) * std::cos(b) / lejos,
-                       0, std::cos(b), -std::sin(b) / lejos,
-                       0, 0, 1) * m;
-    }
+    if (ix != 0 || iy != 0)
+        m = enPerspectiva(ix, iy, 1.6 * std::max(lienzo.width(), lienzo.height())) * m;
     const double sx = std::clamp(c.sesgoX.en(t), -80.0, 80.0), sy = std::clamp(c.sesgoY.en(t), -80.0, 80.0);
     if (sx != 0 || sy != 0)
         m.shear(std::tan(qDegreesToRadians(sx)), std::tan(qDegreesToRadians(sy)));
@@ -1470,8 +1466,16 @@ static QTransform movimiento(const Capa &c, qint64 t, QSizeF lienzo)
 QTransform transformar(const Diapositiva &d, const Capa &capa, qint64 t, QSizeF natural, QSizeF lienzo)
 {
     const QSizeF base = tamanoBase(capa, natural, lienzo);
-    QTransform m = QTransform::fromTranslate(-0.5, -0.5) * QTransform::fromScale(base.width(), base.height())
-                   * movimiento(capa, t, lienzo);
+    QTransform m = QTransform::fromTranslate(-0.5, -0.5) * QTransform::fromScale(base.width(), base.height());
+    if (capa.tipo == TipoCapa::Texto && capa.texto.anclado)
+        m = m * QTransform::fromTranslate((1 - capa.texto.alineacion) * base.width() / 2, 0);
+    if (capa.animaTexto.recorrido != Recorrido::Ninguno) {
+        const double largo = double(std::max<qint64>(1, capa.termina(d.duracion) - capa.desde)), e = capa.escala.en(t);
+        // La escala va antes, para que un título más grande recorra más. El lugar sigue siendo el que eligió la persona.
+        m = m * QTransform::fromScale(e, e) * recorridoDeTitulo(capa.animaTexto.recorrido, std::clamp(double(t - capa.desde) / largo, 0.0, 1.0), base * e, lienzo)
+            * QTransform::fromScale(1 / e, 1 / e);
+    }
+    m = m * movimiento(capa, t, lienzo);
     for (const Capa *g : d.grupos(capa))
         m = m * movimiento(*g, t, lienzo);
     return m * QTransform::fromTranslate(lienzo.width() / 2, lienzo.height() / 2);

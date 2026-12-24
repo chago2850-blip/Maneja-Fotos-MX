@@ -10,6 +10,8 @@
 #include <QObject>
 #include <QThreadPool>
 
+#include <optional>
+
 namespace mf {
 
 struct Textura {
@@ -30,7 +32,8 @@ public:
 
     Textura imagen(const Medio &m, int lado, bool esperar, bool gamaAmplia = false);
     Textura video(const QString &capa, const Medio &m, qint64 t, QSize maximo, bool esperar, bool fundir = false, bool gamaAmplia = false);
-    Textura texto(const EstiloTexto &e, QSizeF lienzo, double detalle);
+    // Con `sueltas`, las piezas van separadas, como las acomoda piezasTexto().
+    Textura texto(const EstiloTexto &e, QSizeF lienzo, double detalle, std::optional<PiezaTexto> sueltas = {});
     // Tamaño del texto en píxeles del lienzo.
     static QSizeF medirTexto(const EstiloTexto &e, QSizeF lienzo);
 
@@ -64,8 +67,12 @@ QColorSpace espacioDeTrabajo(bool gamaAmplia);
 // Tamaño propio de una capa: el de su medio, el de su texto o el del lienzo.
 QSizeF tamanoNatural(const Proyecto &p, const Diapositiva &d, const Capa &c);
 // Con `lineal` devuelve el formato de Textura; sin él, una imagen común para QPainter.
-// Zonas de cada letra, palabra o renglón de un título, en fracciones de su tamaño. Las lee en orden.
-QList<QRectF> piezasTexto(const EstiloTexto &e, QSizeF lienzo, PiezaTexto pieza);
+// Cada letra, palabra o renglón de un título, en el orden en que se lee.
+struct PiezaSuelta {
+    QRectF zona;   // dónde va, en fracciones del título
+    QRectF fuente; // dónde está en la imagen de piezas sueltas
+};
+QList<PiezaSuelta> piezasTexto(const EstiloTexto &e, QSizeF lienzo, PiezaTexto pieza);
 QImage leerImagen(const QString &ruta, int lado, bool lineal = true, bool gamaAmplia = false);
 // Dibuja un texto a `escala` píxeles por cada píxel de un lienzo de 1080 de alto.
 QImage pintarTexto(const EstiloTexto &e, QSizeF lienzo, double escala);

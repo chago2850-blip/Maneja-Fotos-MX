@@ -319,7 +319,7 @@ static void ponerColor(float (&v)[4], const QColor &c, bool gamaAmplia)
         poner(v, r, g, b, c.alphaF());
 }
 
-const QList<QRectF> &Compositor::piezas(const QString &id, const EstiloTexto &e, PiezaTexto pieza, QSizeF lienzo)
+const QList<PiezaSuelta> &Compositor::piezas(const QString &id, const EstiloTexto &e, PiezaTexto pieza, QSizeF lienzo)
 {
     Piezas &p = m_piezas[id];
     if (p.zonas.isEmpty() || p.estilo != e || p.lienzo != lienzo || p.pieza != pieza)
@@ -437,6 +437,8 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         s.datos[2] = 2;
         poner(s.medida, (difusa + baja) / base.width(), (difusa + baja) / base.height(), base.width(), base.height());
         poner(s.efecto, 0, 0, difusa, baja);
+        poner(s.color1, 0, 0, 0, 0);
+        poner(s.relleno, 0, 0, 0, 0);
         r.push_back({enlaces, escribir(s)});
     }
     if (radio > 0 && recortada && !conSilueta) {
@@ -457,45 +459,166 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         premultiplicado(x.color2, c.relleno.color2);
         poner(x.relleno, c.relleno.tipo, std::cos(g), std::sin(g), 0);
     }
+    const bool esTexto = c.tipo == TipoCapa::Texto;
+    const qint64 dentro = t - c.desde, dura = c.termina(d.duracion) - c.desde;
+    QTransform entera = transformar(d, c, t, natural, lienzo);
+    // La capa completa o una de sus piezas, movida y teñida.
+    const auto ponerMatriz = [&](Datos &q, const QTransform &w) {
+        const QMatrix4x4 mp = orto * QMatrix4x4(w);
+        std::memcpy(q.matriz, mp.constData(), sizeof q.matriz);
+    };
+    const EstadoTitulo titulo = ajuste ? EstadoTitulo() : estadoDeTitulo(c.animaTexto, dentro, dura);
+    if (titulo.escala != 1) {
+        entera = QTransform::fromTranslate(-0.5, -0.5) * QTransform::fromScale(titulo.escala, titulo.escala)
+                 * QTransform::fromTranslate(0.5, 0.5) * entera;
+        ponerMatriz(x, entera);
+        if (!r.empty())
+            std::memcpy(m_cola.data() + r.front().desplazamiento, x.matriz, sizeof x.matriz);
+    }
+    poner(x.brillo, titulo.luz, titulo.lugar, titulo.ancho, titulo.fuerza);
+    if (esTexto && c.texto.caja.alpha() > 0 && titulo.entrada > 0) {
+        // El recuadro se abre desde el lado en que está alineado el título.
+        Datos q = x;
+        const double desdeX = c.texto.alineacion / 2.0;
+        ponerMatriz(q, QTransform::fromTranslate(-desdeX, 0) * QTransform::fromScale(titulo.entrada, 1) * QTransform::fromTranslate(desdeX, 0) * entera);
+        poner(q.datos, opacidad, 0, 1, 0);
+        poner(q.medida, 0, 0, base.width() * titulo.entrada, base.height());
+        poner(q.canales, 0, 0, 0, 0);
+        poner(q.relleno, 0, 0, 0, 0);
+        poner(q.forma, 0, c.texto.esquinasCaja * base.height() / 2, 0, 0);
+        poner(q.brillo, 0, 0, 0, 0);
+        ponerColor(q.color1, c.texto.caja, p.gamaAmplia);
+        for (int i = 0; i < 3; ++i)
+            q.color1[i] *= q.color1[3];
+        r.push_back({enlaces, escribir(q)});
+    }
+    const double em = c.texto.tamano * alto;
+    const auto sombra = [&](const Datos &q, QSizeF px, double visto) {
+        const double difusa = std::max(1.0, em * 0.075) + q.efecto[2], baja = em * 0.04;
+        Datos g = q;
+        g.datos[0] = float(q.datos[0] * visto * 0.6);
+        g.datos[1] = g.datos[3] = 0;
+        g.datos[2] = 2;
+        poner(g.efecto, 0, 0, difusa, baja);
+        g.medida[0] = float((difusa + baja) / px.width());
+        g.medida[1] = float((difusa + baja) / px.height());
+        poner(g.color1, 0, 0, 0, 0);
+        poner(g.relleno, 0, 0, 0, 0);
+        r.push_back({enlaces, escribir(g)});
+    };
+    // El resplandor es una copia borrosa y de color, detrás de las letras.
+    const auto resplandor = [&](const Datos &q, QSizeF px, double fuerza, const QColor &color) {
+        const double difusa = std::max(1.0, em * 0.34);
+        Datos g = q;
+        g.datos[0] = q.datos[0] * float(std::min(1.0, 0.35 + 0.65 * fuerza));
+        g.datos[1] = 0;
+        g.datos[2] = 2;
+        g.datos[3] = 0;
+        poner(g.efecto, 0, 0, difusa, 0);
+        g.medida[0] = float(difusa / px.width());
+        g.medida[1] = float(difusa / px.height());
+        ponerColor(g.color1, color, p.gamaAmplia);
+        poner(g.relleno, 0, 0, 0, 0.4 + 2.2 * fuerza);
+        r.push_back({enlaces, escribir(g)});
+    };
     if (!ajuste && c.animaTexto.activa()) {
-        const bool esTexto = c.tipo == TipoCapa::Texto;
-        const QList<QRectF> zonas = esTexto ? piezas(c.id, estilo, c.animaTexto.pieza, lienzo)
-                                            : cuadricula(c.animaTexto.columnas, c.animaTexto.filas);
+        const QList<PiezaSuelta> sueltas = esTexto ? piezas(c.id, estilo, c.animaTexto.pieza, lienzo) : QList<PiezaSuelta>();
+        QList<QRectF> zonas;
+        for (const PiezaSuelta &q : sueltas)
+            zonas.append(q.zona);
+        if (!esTexto)
+            zonas = cuadricula(c.animaTexto.columnas, c.animaTexto.filas);
         const QList<double> turnos = turnosDePiezas(c.animaTexto.orden, zonas);
+        const double renglon = esTexto ? em : base.height() / c.animaTexto.filas;
         std::vector<EstadoPieza> estados;
         for (int i = 0; i < zonas.size(); ++i)
-            estados.push_back(estadoDePieza(c.animaTexto, turnos[i], int(zonas.size()), t, d.duracion));
+            estados.push_back(estadoDePieza(c.animaTexto,
+                                            {turnos[i], i, {(zonas[i].center().x() - 0.5) * base.width() / renglon, (zonas[i].center().y() - 0.5) * base.height() / renglon}},
+                                            int(zonas.size()), dentro, dura));
         // En reposo el título se dibuja entero, sin cortes entre letras.
         if (std::any_of(estados.begin(), estados.end(), [](const EstadoPieza &e) { return e != EstadoPieza(); })) {
-            const QTransform entera = transformar(d, c, t, natural, lienzo);
-            const double renglon = esTexto ? c.texto.tamano * alto : base.height() / c.animaTexto.filas;
             // La sombra va completándose conforme las piezas llegan a su lugar.
-            if (!r.empty()) {
+            if (!esTexto && !r.empty()) {
                 const auto listas = std::count(estados.begin(), estados.end(), EstadoPieza());
                 reinterpret_cast<Datos *>(m_cola.data() + r.front().desplazamiento)->datos[0] *= float(listas) / float(estados.size());
             }
+            if (esTexto) {
+                const Subida *s = subir(u, c.id + QStringLiteral("piezas"), m_almacen->texto(estilo, lienzo, std::clamp(d.escalaMaxima(c), 0.1, 8.0), c.animaTexto.pieza));
+                if (!s)
+                    return r;
+                enlaces = s->enlaces.get();
+                poner(x.textura, s->textura->pixelSize().width(), s->textura->pixelSize().height(), x.textura[2], 0);
+            }
+            std::vector<std::pair<Datos, QSizeF>> letras;
             for (int i = 0; i < zonas.size(); ++i) {
                 const EstadoPieza &e = estados[size_t(i)];
-                if (e.opacidad <= 0 || e.escala <= 0)
+                if (e.opacidad <= 0 || e.escala * e.ancho <= 0.001 || e.escala * e.alto <= 0.001 || e.parte.width() <= 0.001 || e.parte.height() <= 0.001)
                     continue;
-                const QRectF &q = zonas[i];
+                const QRectF z0 = zonas[i];
+                const QRectF q(z0.x() + e.parte.x() * z0.width(), z0.y() + e.parte.y() * z0.height(), e.parte.width() * z0.width(), e.parte.height() * z0.height());
                 const QSizeF px(q.width() * base.width(), q.height() * base.height());
                 QTransform local = QTransform::fromTranslate(-0.5, -0.5) * QTransform::fromScale(px.width(), px.height());
-                local *= QTransform().rotate(e.giro) * QTransform::fromScale(e.escala, e.escala);
+                local *= QTransform::fromScale(e.escala * e.ancho, e.escala * e.alto) * QTransform().rotate(e.giro);
+                if (e.giroX != 0 || e.giroY != 0)
+                    local *= enPerspectiva(e.giroX, e.giroY, 5 * renglon);
                 local *= QTransform::fromTranslate(q.center().x() * base.width() + e.dx * renglon,
-                                                   q.center().y() * base.height() + e.dy * renglon);
+                                                   (q.center().y() + e.corre * z0.height()) * base.height() + e.dy * renglon);
                 local *= QTransform::fromScale(1 / base.width(), 1 / base.height());
                 Datos y = x;
-                const QMatrix4x4 mp = orto * QMatrix4x4(local * entera);
-                std::memcpy(y.matriz, mp.constData(), sizeof y.matriz);
+                ponerMatriz(y, local * entera);
                 poner(y.pieza, q.x(), q.y(), q.width(), q.height());
+                if (esTexto) {
+                    // De su lugar en el título a su lugar en la imagen de piezas.
+                    const QRectF w = sueltas[i].fuente;
+                    const double kx = w.width() / z0.width(), ky = w.height() / z0.height();
+                    poner(y.zona, w.x() - z0.x() * kx, w.y() - z0.y() * ky, kx, ky);
+                }
                 y.medida[0] = y.medida[1] = 0;
                 y.datos[0] = float(opacidad * e.opacidad);
-                r.push_back({enlaces, escribir(y)});
+                if (e.tinta.isValid()) {
+                    ponerColor(y.tinta, e.tinta, p.gamaAmplia);
+                    y.tinta[3] = e.tinta.alphaF();
+                }
+                if (e.ruido > 0)
+                    poner(y.ruido, e.ruido, e.borrado, renglon * (e.ruido == 1 ? 0.035 : 0.3), i);
+                y.canales[3] = std::max(y.canales[3], float(e.separacion * 0.09 * renglon / base.width()));
+                const double borroso = c.tipo == TipoCapa::Color ? 0 : e.desenfoque * renglon;
+                if (borroso > 0.3) {
+                    y.efecto[2] = std::hypot(y.efecto[2], float(borroso));
+                    y.efecto[3] = 0;
+                }
+                // Lo borroso se sale de la pieza; lo que tiene orilla propia, como una foto cortada, no.
+                if (esTexto && y.efecto[2] > 0) {
+                    y.medida[0] = float(y.efecto[2] / px.width());
+                    y.medida[1] = float(y.efecto[2] / px.height());
+                }
+                if (esTexto) {
+                    const double visto = e.ruido ? 1 - e.borrado : 1;
+                    if (c.texto.sombra)
+                        sombra(y, px, visto);
+                    if (c.texto.resplandor > 0) {
+                        Datos g = y;
+                        g.datos[0] *= float(visto);
+                        resplandor(g, px, c.texto.resplandor, c.texto.colorResplandor);
+                    }
+                    if (e.luz > 0) {
+                        Datos g = y;
+                        g.datos[0] *= float(visto * e.luz);
+                        resplandor(g, px, 0.8, e.tinta.isValid() ? QColor(e.tinta.rgb()) : c.texto.resplandor > 0 ? c.texto.colorResplandor : c.texto.color);
+                    }
+                }
+                letras.emplace_back(y, px);
             }
+            // Todas las luces quedan detrás de todas las letras.
+            for (const auto &[y, px] : letras)
+                r.push_back({enlaces, escribir(y)});
             return r;
         }
     }
+    if (esTexto && c.texto.sombra)
+        sombra(x, base, 1);
+    if (esTexto && c.texto.resplandor > 0)
+        resplandor(x, base, c.texto.resplandor, c.texto.colorResplandor);
     r.push_back({enlaces, escribir(x)});
     return r;
 }

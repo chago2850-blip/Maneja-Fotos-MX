@@ -95,12 +95,35 @@ struct EstiloTexto {
     bool negrita = true;
     bool cursiva = false;
     bool sombra = true;
+    int acabado = 0; // 0 liso, 1 degradado, 2 metálico, 3 solo el contorno
+    QColor color2{0xFF, 0xC9, 0x3C}; // del degradado y del metal
+    // En fracciones del tamaño de la letra.
+    double contorno = 0, espaciado = 0;
+    QColor colorContorno = Qt::black;
+    double resplandor = 0; // de 0 a 1
+    QColor colorResplandor{0xFF, 0x3D, 0x9A};
+    QColor caja{0, 0, 0, 0}; // recuadro detrás del título; transparente, no hay
+    double esquinasCaja = 0; // de 0 a 1
+    bool anclado = false; // su lugar es la orilla en que está alineado, y no el centro: crece hacia el otro lado
+    bool corrido = false; // sin cortar los renglones largos, para las cintas que cruzan la pantalla
     bool operator==(const EstiloTexto &) const = default;
 };
 
 // Cómo entra y cómo sale un título, pieza por pieza.
-enum class MovimientoTexto { Ninguno, Aparecer, Subir, Bajar, Lateral, Crecer, Girar, Escribir };
-constexpr int cuantosMovimientosTexto = 8;
+enum class MovimientoTexto {
+    Ninguno, Aparecer, Subir, Bajar, Lateral, Crecer, Girar, Escribir, Enfoque, Cine, Caer, Rebotar, Estampar, Resorte,
+    Voltear, Puerta, Rodar, Ola, Remolino, Reunir, Descubrir, Asomar, Abrir, Destello, Incandescente, Neon, Falla,
+    Rafaga, CaidaLibre, Lejos, Humo, Polvo, Tinta, Persiana, Acordeon
+};
+constexpr int cuantosMovimientosTexto = 35;
+// Lo que hace mientras se ve. Hasta Espaciar mueve cada pieza; las demás, el título completo.
+enum class Permanencia {
+    Ninguna, Ola, Saltos, Mecer, Temblor, Flotar, Latido, Vueltas, Neon, Falla, Espaciar, Acercar, Brillo, Reflector, Arcoiris, Fuego
+};
+constexpr int cuantasPermanencias = 16;
+// El título completo cruza la pantalla, como los créditos.
+enum class Recorrido { Ninguno, Sube, Baja, Izquierda, Derecha, Infinito };
+constexpr int cuantosRecorridos = 6;
 enum class PiezaTexto { Letra, Palabra, Renglon };
 enum class OrdenPiezas { Seguido, Reves, Azar, Centro, Diagonal };
 constexpr int cuantosOrdenes = 5;
@@ -113,17 +136,52 @@ struct AnimacionTexto {
     // Una imagen se corta en una cuadrícula; un título, en letras, palabras o renglones.
     int columnas = 6, filas = 4;
     OrdenPiezas orden = OrdenPiezas::Seguido;
-    bool activa() const { return entra != MovimientoTexto::Ninguno || sale != MovimientoTexto::Ninguno; }
+    Permanencia queda = Permanencia::Ninguna;
+    double fuerza = 0.5; // de 0 a 1
+    double ritmo = 0.5;  // veces por segundo
+    Recorrido recorrido = Recorrido::Ninguno;
+    bool activa() const
+    {
+        return entra != MovimientoTexto::Ninguno || sale != MovimientoTexto::Ninguno || queda != Permanencia::Ninguna
+               || recorrido != Recorrido::Ninguno;
+    }
     bool operator==(const AnimacionTexto &) const = default;
 };
 
 // Dónde está una pieza a medio camino, respecto a su lugar final.
 struct EstadoPieza {
     double opacidad = 1, dx = 0, dy = 0, escala = 1, giro = 0; // dx y dy, en alturas de renglón
+    double ancho = 1, alto = 1;     // estiran o aplastan
+    double giroX = 0, giroY = 0;    // en perspectiva
+    double desenfoque = 0;          // en alturas de renglón
+    double luz = 0;                 // resplandor, de 0 a 1
+    double separacion = 0;          // del rojo y el azul, de 0 a 1
+    QColor tinta;                   // color hacia el que se va, con su alfa como fuerza; inválido, ninguno
+    int ruido = 0;                  // 0 nada, 1 polvo, 2 tinta
+    double borrado = 0;             // cuánto se ha llevado el ruido
+    QRectF parte{0, 0, 1, 1};       // lo que se ve de la pieza, en fracciones
+    double corre = 0;               // hacia abajo, en alturas de la pieza
     bool operator==(const EstadoPieza &) const = default;
 };
-// `turno` dice cuándo se mueve, de 0, la primera, a 1, la última.
-EstadoPieza estadoDePieza(const AnimacionTexto &a, double turno, int total, qint64 t, qint64 duracion);
+struct TurnoPieza {
+    double turno; // cuándo se mueve, de 0, la primera, a 1, la última
+    int indice;
+    QPointF lugar; // desde el centro del título, en alturas de renglón
+    TurnoPieza(double turno_ = 0, int indice_ = 0, QPointF lugar_ = {}) : turno(turno_), indice(indice_), lugar(lugar_) {}
+};
+EstadoPieza estadoDePieza(const AnimacionTexto &a, const TurnoPieza &p, int total, qint64 t, qint64 duracion);
+// Lo que cambia en el título completo.
+struct EstadoTitulo {
+    double escala = 1;
+    double entrada = 1; // cuánto ha entrado, de 0 a 1; baja otra vez al salir
+    int luz = 0;        // 0 nada, 1 brillo que pasa, 2 reflector, 3 arcoíris, 4 fuego, 5 se pierde a lo lejos
+    double lugar = 0, ancho = 0, fuerza = 0;
+};
+EstadoTitulo estadoDeTitulo(const AnimacionTexto &a, qint64 t, qint64 duracion);
+// Lleva el título de un lado a otro del lienzo. `medida`, ya con su escala; todo en píxeles y desde el centro.
+QTransform recorridoDeTitulo(Recorrido r, double avance, QSizeF medida, QSizeF lienzo);
+// Giro sobre los ejes horizontal y vertical, en grados, visto desde una cámara a esa distancia.
+QTransform enPerspectiva(double x, double y, double lejos);
 // El turno de cada pieza. Las zonas van en fracciones de la capa.
 QList<double> turnosDePiezas(OrdenPiezas orden, const QList<QRectF> &zonas);
 QList<QRectF> cuadricula(int columnas, int filas);
@@ -223,6 +281,9 @@ struct Capa {
     TipoCapa tipo = TipoCapa::Imagen;
     QString medio;
     bool visible = true;
+    // Cuándo se ve, desde el inicio de su diapositiva. En cero, `hasta` es el final.
+    qint64 desde = 0, hasta = 0;
+    qint64 termina(qint64 duracion) const { return hasta > desde ? std::min(hasta, duracion) : duracion; }
     Encaje encaje = Encaje::Cubrir;
     // Posición del centro respecto al centro del lienzo, en fracciones de su ancho y alto.
     Animable x, y;
@@ -239,6 +300,7 @@ struct Capa {
     Silueta silueta;
     ClaveColor clave; // solo imagen y video
     Relleno relleno; // solo capas de color
+    QSizeF franja{1, 1}; // solo capas de color: qué tanto del lienzo mide
     QString grupo;   // capa que la mueve, la escala y la gira; vacío si va suelta
     QString mascara; // capa que decide qué parte se ve; esa capa ya no se dibuja sola
     bool mascaraLuz = false;       // usa la claridad de la máscara en vez de su transparencia

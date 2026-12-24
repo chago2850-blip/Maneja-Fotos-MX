@@ -13,7 +13,9 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 - Importa fotos (JPEG, PNG, WebP, HEIC, AVIF, GIF, TIFF, BMP), videos y música, también arrastrándolos a la ventana.
 - Cada diapositiva puede llevar varias capas de foto, video y texto, con posición, escala, giro, perspectiva, recorte y opacidad.
 - Color y luz, desenfoque, enfoque, viñeta, fondo verde transparente, bordes, sombras, formas, máscaras, grupos y 18 modos de fusión.
-- Títulos que entran y salen por letra, palabra o renglón, y video de 0.1× a 10× sin cambiar el tono del sonido.
+- Veinticinco títulos de cine listos para usar: aperturas, rótulos, frases, créditos que suben y cierres. Se ven en movimiento, con tu texto y tu foto, antes de ponerlos.
+- Treinta y cuatro animaciones para que el texto entre y salga por letra, palabra o renglón, y quince efectos mientras se ve: neón, fuego, brillo, máquina de escribir, polvo, humo y más.
+- Texto con degradado, metal, contorno, resplandor y recuadro, y video de 0.1× a 10× sin cambiar el tono del sonido.
 - Quince plantillas (boda, fiesta, México lindo, ofrenda, viaje, cine, blanco y negro y más) que cambian el aspecto de todo el pase sin tocar tus fotos ni su orden, y lo ajustan a la canción.
 - Cambios de foto al ritmo de la canción, que la app detecta sola.
 - Estilos de diapositiva con un toque: fondo suave, marco, instantánea, círculo y cine.

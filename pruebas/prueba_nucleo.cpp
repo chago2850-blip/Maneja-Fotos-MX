@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "medios/lectores.h"
 #include "nucleo/archivo.h"
+#include "nucleo/titulos.h"
 #include "nucleo/zip.h"
 #include "render/almacen.h"
 #include "render/iconos.h"
@@ -615,16 +616,78 @@ private slots:
     {
         AnimacionTexto a{MovimientoTexto::Subir, MovimientoTexto::Aparecer, PiezaTexto::Letra, baseTiempo, baseTiempo};
         const qint64 dura = 5 * baseTiempo;
+        const auto oculta = [](const EstadoPieza &e) {
+            return e.opacidad <= 0 || e.parte.isEmpty() || std::abs(e.corre) >= 1 || e.borrado >= 1 || e.ancho <= 0 || e.alto <= 0;
+        };
         for (int m = 1; m < cuantosMovimientosTexto; ++m) {
             a.entra = a.sale = MovimientoTexto(m);
             for (int i = 0; i < 10; ++i) {
-                QCOMPARE(estadoDePieza(a, i / 9.0, 10, 0, dura).opacidad, 0.0);
+                QVERIFY2(oculta(estadoDePieza(a, i / 9.0, 10, 0, dura)), qPrintable(QString::number(m)));
                 QCOMPARE(estadoDePieza(a, i / 9.0, 10, baseTiempo, dura), EstadoPieza());
                 QCOMPARE(estadoDePieza(a, i / 9.0, 10, 4 * baseTiempo, dura), EstadoPieza());
-                QCOMPARE(estadoDePieza(a, i / 9.0, 10, dura, dura).opacidad, 0.0);
+                QVERIFY2(oculta(estadoDePieza(a, i / 9.0, 10, dura, dura)), qPrintable(QString::number(m)));
             }
             // La primera letra va por delante de la última.
-            QVERIFY(estadoDePieza(a, 0, 10, baseTiempo / 2, dura).opacidad > estadoDePieza(a, 1, 10, baseTiempo / 2, dura).opacidad);
+            if (MovimientoTexto(m) != MovimientoTexto::Neon) // sus tubos apagados se ven desde el principio
+                QVERIFY(!oculta(estadoDePieza(a, 0, 10, baseTiempo / 5, dura)) && oculta(estadoDePieza(a, 1, 10, baseTiempo / 5, dura)));
+        }
+        // Lo que hace mientras se ve empieza y termina en calma, para no dar un brinco.
+        a.entra = a.sale = MovimientoTexto::Aparecer;
+        a.fuerza = 1;
+        for (int q = 1; q <= int(Permanencia::Espaciar); ++q) {
+            a.queda = Permanencia(q);
+            bool cambia = false;
+            for (int i = 0; i < 10; ++i) {
+                const EstadoPieza llega = estadoDePieza(a, {i / 9.0, i, {i - 4.5, 0}}, 10, baseTiempo, dura);
+                if (i == 9 && Permanencia(q) != Permanencia::Espaciar) // esta se abre desde el principio, sin parar
+                    QVERIFY(std::abs(llega.dx) < 0.01 && std::abs(llega.dy) < 0.01 && std::abs(llega.giro) < 0.5);
+                for (int t = 12; t < 38; ++t)
+                    cambia |= !(estadoDePieza(a, {i / 9.0, i, {i - 4.5, 0}}, 10, t * baseTiempo / 10, dura) == EstadoPieza());
+            }
+            QVERIFY2(cambia, qPrintable(QString::number(q)));
+        }
+        // Los que cruzan la pantalla empiezan y terminan fuera de ella.
+        const QSizeF lienzo(1600, 900), medida(800, 300);
+        const QRectF hoja(-800, -450, 1600, 900), texto(-400, -150, 800, 300);
+        for (Recorrido r : {Recorrido::Sube, Recorrido::Baja, Recorrido::Izquierda, Recorrido::Derecha}) {
+            for (double k : {0.0, 1.0})
+                QVERIFY(!recorridoDeTitulo(r, k, medida, lienzo).mapRect(texto).adjusted(1, 1, -1, -1).intersects(hoja));
+            QVERIFY(hoja.contains(recorridoDeTitulo(r, 0.5, medida, lienzo).mapRect(texto)));
+        }
+    }
+
+    void titulosGuardados()
+    {
+        // Todo lo que un título trae se guarda y se lee igual.
+        for (const TipoTitulo &k : titulos()) {
+            for (const QSize &lienzo : {QSize(1920, 1080), QSize(1080, 1920)}) {
+                Proyecto p = Proyecto::nuevo();
+                p.lienzo = lienzo;
+                Titulo r = armarTitulo(QLatin1String(k.id), QStringLiteral("Uno"), QStringLiteral("Dos"), lienzo, baseTiempo, 7 * baseTiempo);
+                QVERIFY(r.principal >= 0 && r.principal < r.capas.size());
+                QVERIFY(r.capas[r.principal].texto.contenido.contains(QStringLiteral("Uno")));
+                QVERIFY(!r.fondo.isEmpty() && r.segundos >= 5);
+                Diapositiva d;
+                d.id = nuevoId();
+                d.duracion = 7 * baseTiempo;
+                d.capas = r.fondo + r.velo + r.capas;
+                for (const Capa &c : std::as_const(d.capas))
+                    QVERIFY(c.desde >= 0 && c.termina(d.duracion) > c.desde && (c.hasta == 0 || c.hasta <= d.duracion));
+                p.diapositivas = {d};
+                QString error;
+                const auto q = Proyecto::deJson(p.aJson(), {}, &error);
+                QVERIFY2(q, qPrintable(error));
+                const QList<Capa> &leidas = q->diapositivas[0].capas;
+                QCOMPARE(leidas.size(), d.capas.size());
+                for (qsizetype i = 0; i < leidas.size(); ++i) {
+                    const Capa &a = leidas[i], &b = d.capas[i];
+                    QCOMPARE(a.texto, b.texto);
+                    QCOMPARE(a.animaTexto, b.animaTexto);
+                    QCOMPARE(a.relleno, b.relleno);
+                    QCOMPARE(a.franja, b.franja);
+                    QVERIFY(a.desde == b.desde && a.hasta == b.hasta && a.x == b.x && a.y == b.y);
+                }
+            }
         }
     }
 

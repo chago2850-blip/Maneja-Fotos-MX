@@ -82,6 +82,9 @@ private:
         float mapa1[4];
         float mapa2[4];
         float pieza[4];
+        float tinta[4];
+        float brillo[4];
+        float ruido[4];
     };
 
     void preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino, bool niveles, int familia);
@@ -91,12 +94,12 @@ private:
     void ajustarPantalla(QRhiResourceUpdateBatch *u, bool gamaAmplia);
     void crearLienzo(int i, QSize tamano);
     QRhiShaderResourceBindings *enlazarFondo(int lienzo);
-    const QList<QRectF> &piezas(const QString &id, const EstiloTexto &e, PiezaTexto pieza, QSizeF lienzo);
+    const QList<PiezaSuelta> &piezas(const QString &id, const EstiloTexto &e, PiezaTexto pieza, QSizeF lienzo);
     struct Piezas {
         EstiloTexto estilo;
         QSizeF lienzo;
         PiezaTexto pieza;
-        QList<QRectF> zonas;
+        QList<PiezaSuelta> zonas;
     };
     QHash<QString, Piezas> m_piezas; // por capa
     QRhiShaderResourceBindings *enlazar(std::initializer_list<int> lienzos);

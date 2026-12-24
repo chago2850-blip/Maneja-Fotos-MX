@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.24)
-project(ManejaFotosMX VERSION 0.3.0 LANGUAGES C CXX)
+project(ManejaFotosMX VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,7 +51,7 @@ endif()
 
 # ---------------------------------------------------------------- Motor
 qt_add_library(motor STATIC
-    nucleo/plantillas.cpp nucleo/plantillas.h
+    nucleo/letras.cpp nucleo/plantillas.cpp nucleo/titulos.cpp nucleo/plantillas.h
     nucleo/proyecto.cpp nucleo/proyecto.h
     nucleo/archivo.cpp nucleo/archivo.h
     nucleo/zip.cpp nucleo/zip.h

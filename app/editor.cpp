@@ -5,6 +5,7 @@
 #include "medios/sonidos.h"
 #include "nucleo/archivo.h"
 #include "nucleo/plantillas.h"
+#include "nucleo/titulos.h"
 #include "render/compositor.h"
 #include "render/iconos.h"
 #include "render/paseweb.h"
@@ -619,6 +620,11 @@ void Editor::elegirCapa(int i)
     pausar();
     m_editando = true;
     m_capa = i;
+    // Un título se elige para verlo: si en este momento aún no entra, se pasa a uno en que ya está.
+    if (const Capa *k = c(); k && k->tipo == TipoCapa::Texto && !k->animada()) {
+        m_instante = momentoVisible(*d(), *k);
+        m_posicion = m_p.inicio(m_actual) + std::min(m_instante, d()->duracion - 1);
+    }
     refrescar();
 }
 
@@ -1070,6 +1076,24 @@ QVariantMap Editor::capa() const
             {"negrita", k->texto.negrita},
             {"cursiva", k->texto.cursiva},
             {"sombra", k->texto.sombra},
+            {"acabado", k->texto.acabado},
+            {"colorAcabado", k->texto.color2},
+            {"contorno", k->texto.contorno},
+            {"colorContorno", k->texto.colorContorno},
+            {"espaciado", k->texto.espaciado},
+            {"resplandor", k->texto.resplandor},
+            {"colorResplandor", k->texto.colorResplandor},
+            {"caja", k->texto.caja},
+            {"esquinasCaja", k->texto.esquinasCaja},
+            {"corrido", k->texto.corrido},
+            {"queda", int(k->animaTexto.queda)},
+            {"fuerza", k->animaTexto.fuerza},
+            {"ritmoTexto", k->animaTexto.ritmo},
+            {"recorrido", int(k->animaTexto.recorrido)},
+            {"desde", aSegundos(k->desde)},
+            {"hasta", aSegundos(k->termina(m_p.diapositivas[m_actual].duracion))},
+            {"franjaAncho", k->franja.width()},
+            {"franjaAlto", k->franja.height()},
             {"textoEntra", int(k->animaTexto.entra)},
             {"textoSale", int(k->animaTexto.sale)},
             {"textoPieza", int(k->animaTexto.pieza)},
@@ -1184,6 +1208,32 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     else if (campo == u"textoPieza") k->animaTexto.pieza = PiezaTexto(std::clamp(valor.toInt(), 0, 2));
     else if (campo == u"textoDuraEntrada") k->animaTexto.duraEntrada = desdeSegundos(std::clamp(n, 0.1, 30.0));
     else if (campo == u"textoDuraSalida") k->animaTexto.duraSalida = desdeSegundos(std::clamp(n, 0.1, 30.0));
+    else if (campo == u"acabado") k->texto.acabado = std::clamp(valor.toInt(), 0, 3);
+    else if (campo == u"colorAcabado") k->texto.color2 = valor.value<QColor>();
+    else if (campo == u"contorno") k->texto.contorno = std::clamp(n, 0.0, 0.2);
+    else if (campo == u"colorContorno") k->texto.colorContorno = valor.value<QColor>();
+    else if (campo == u"espaciado") k->texto.espaciado = std::clamp(n, -0.1, 1.0);
+    else if (campo == u"resplandor") k->texto.resplandor = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"colorResplandor") k->texto.colorResplandor = valor.value<QColor>();
+    else if (campo == u"caja") k->texto.caja = valor.value<QColor>();
+    else if (campo == u"esquinasCaja") k->texto.esquinasCaja = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"corrido") k->texto.corrido = valor.toBool();
+    else if (campo == u"queda") k->animaTexto.queda = Permanencia(std::clamp(valor.toInt(), 0, cuantasPermanencias - 1));
+    else if (campo == u"fuerza") k->animaTexto.fuerza = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"ritmoTexto") k->animaTexto.ritmo = std::clamp(n, 0.02, 4.0);
+    else if (campo == u"recorrido") {
+        k->animaTexto.recorrido = Recorrido(std::clamp(valor.toInt(), 0, cuantosRecorridos - 1));
+        k->texto.corrido = k->animaTexto.recorrido == Recorrido::Izquierda || k->animaTexto.recorrido == Recorrido::Derecha;
+    }
+    else if (campo == u"desde" || campo == u"hasta") {
+        const qint64 dura = d()->duracion, minimo = baseTiempo / 10, t = desdeSegundos(n);
+        if (campo == u"desde")
+            k->desde = std::clamp<qint64>(t, 0, std::max<qint64>(0, k->termina(dura) - minimo));
+        else // hasta el final se guarda como cero: así sigue siéndolo si la diapositiva se alarga
+            k->hasta = t >= dura - minimo / 2 ? 0 : std::max<qint64>(t, k->desde + minimo);
+    }
+    else if (campo == u"franjaAncho") k->franja.setWidth(std::clamp(n, 0.001, 1.0));
+    else if (campo == u"franjaAlto") k->franja.setHeight(std::clamp(n, 0.001, 1.0));
     else if (campo == u"entrada" || campo == u"salida") {
         const Medio *m = m_p.medio(k->medio);
         const qint64 largo = m ? m->duracion : 0;
@@ -1915,7 +1965,8 @@ QVariantList Editor::contorno(int i) const
         return {};
     const Diapositiva &x = m_p.diapositivas[m_actual];
     const QSizeF n = natural(x.capas[i]);
-    if (n.isEmpty())
+    // En el relato al infinito hay partes detrás de quien mira: no tiene un contorno que se pueda dibujar.
+    if (n.isEmpty() || x.capas[i].animaTexto.recorrido == Recorrido::Infinito)
         return {};
     const QTransform t = transformar(x, x.capas[i], std::clamp<qint64>(m_instante, 0, x.duracion - 1), n, m_p.lienzo);
     QVariantList r;
@@ -2194,7 +2245,126 @@ void Editor::quitarMusica()
 QStringList Editor::listaMovimientosTexto() const
 {
     // En el orden de MovimientoTexto.
-    return {tr("Sin animación"), tr("Aparecer"), tr("Subir"), tr("Bajar"), tr("De lado"), tr("Crecer"), tr("Girar"), tr("Máquina de escribir")};
+    return {tr("Sin animación"), tr("Aparecer"), tr("Subir"), tr("Bajar"), tr("De lado"), tr("Crecer"), tr("Girar"),
+            tr("Máquina de escribir"), tr("Enfocarse"), tr("Estreno de cine"), tr("Caer"), tr("Rebotar"), tr("Golpe"),
+            tr("Resorte"), tr("Voltearse"), tr("Puerta"), tr("Rodar"), tr("Ola"), tr("Remolino"), tr("Reunirse"),
+            tr("Descubrir"), tr("Asomarse"), tr("Abrirse"), tr("Destello"), tr("Al rojo vivo"), tr("Prender neón"),
+            tr("Falla digital"), tr("Ráfaga"), tr("Caída libre"), tr("Desde lejos"), tr("Humo"), tr("Polvo"), tr("Tinta"),
+            tr("Persiana"), tr("Acordeón")};
+}
+
+QStringList Editor::listaPermanencias() const
+{
+    // En el orden de Permanencia.
+    return {tr("Quieto"), tr("Ola"), tr("Saltos"), tr("Mecerse"), tr("Temblor"), tr("Flotar"), tr("Latido"), tr("Vueltas"),
+            tr("Neón que parpadea"), tr("Falla digital"), tr("Separarse poco a poco"), tr("Acercarse poco a poco"),
+            tr("Brillo que pasa"), tr("Reflector"), tr("Arcoíris"), tr("Fuego")};
+}
+
+QStringList Editor::listaRecorridos() const
+{
+    // En el orden de Recorrido.
+    return {tr("Se queda en su lugar"), tr("Sube, como los créditos"), tr("Baja"), tr("Cruza hacia la izquierda"), tr("Cruza hacia la derecha"),
+            tr("Se aleja hacia el horizonte")};
+}
+
+QVariantList Editor::listaTitulos() const
+{
+    QVariantList r;
+    const auto t = [](const char *x) { return *x ? QCoreApplication::translate("Titulos", x) : QString(); };
+    for (const TipoTitulo &k : mf::titulos())
+        r.append(QVariantMap{{"id", QLatin1String(k.id)}, {"nombre", t(k.nombre)}, {"nota", t(k.nota)}, {"clase", int(k.clase)},
+                             {"linea1", t(k.linea1)}, {"linea2", t(k.linea2)}});
+    return r;
+}
+
+void Editor::usarTitulo(const QString &id, const QString &linea1, const QString &linea2, bool enDiapositivaNueva)
+{
+    const auto &todos = mf::titulos();
+    const auto k = std::find_if(todos.begin(), todos.end(), [&](const TipoTitulo &x) { return id == QLatin1String(x.id); });
+    if (k == todos.end())
+        return;
+    const auto ejemplo = [](const char *x) { return *x ? QCoreApplication::translate("Titulos", x) : QString(); };
+    const bool propio = !linea1.trimmed().isEmpty();
+    const QString uno = propio ? linea1.trimmed() : ejemplo(k->linea1), dos = propio || !linea2.trimmed().isEmpty() ? linea2.trimmed() : ejemplo(k->linea2);
+    pausar();
+    tocar();
+    const bool nueva = enDiapositivaNueva || m_actual < 0;
+    if (nueva) {
+        Diapositiva n;
+        n.id = nuevoId();
+        n.nombre = QCoreApplication::translate("Titulos", k->nombre);
+        n.fondo = Qt::black;
+        // Un título de apertura va antes de la primera foto; los demás, después de la elegida.
+        m_actual = m_actual == 0 && k->clase == ClaseTitulo::Apertura ? 0 : std::min(m_actual + 1, cuenta());
+        m_p.diapositivas.insert(m_actual, n);
+    }
+    const qint64 antes = m_p.solape(m_actual);
+    Titulo r = armarTitulo(id, uno, dos, m_p.lienzo, antes, antes + 6 * baseTiempo);
+    Diapositiva &x = *d();
+    const Capa *foto = principalDe(x);
+    const bool pasa = r.capas[r.principal].animaTexto.recorrido != Recorrido::Ninguno && r.capas[r.principal].animaTexto.recorrido != Recorrido::Izquierda;
+    if (nueva)
+        x.duracion = desdeSegundos(r.segundos) + antes;
+    else if (pasa && !(foto && foto->tipo == TipoCapa::Video) && x.duracion < desdeSegundos(r.segundos) + antes)
+        x.cambiarDuracion(desdeSegundos(r.segundos) + antes); // los créditos necesitan tiempo para leerse
+    // Termina antes de que empiece el cambio a la siguiente.
+    qint64 fin = x.duracion - (m_actual + 1 < cuenta() ? m_p.solape(m_actual + 1) : 0);
+    if (fin < antes + baseTiempo)
+        fin = x.duracion;
+    r = armarTitulo(id, uno, dos, m_p.lienzo, antes, fin);
+    if (!nueva) {
+        r.capas = r.velo + r.capas;
+        r.principal += int(r.velo.size());
+    }
+    for (Capa &c : r.capas)
+        if (c.hasta == 0 && fin < x.duracion)
+            c.hasta = fin;
+    if (nueva)
+        x.capas = r.fondo;
+    if (r.capas.size() > 1) {
+        // Juntas en un grupo, se mueven y se escalan como una sola.
+        Capa g;
+        g.id = nuevoId();
+        g.nombre = QCoreApplication::translate("Titulos", k->nombre);
+        g.tipo = TipoCapa::Grupo;
+        for (Capa &c : r.capas)
+            c.grupo = g.id;
+        r.capas.append(g);
+    }
+    m_capa = int(x.capas.size()) + r.principal;
+    x.capas += r.capas;
+    m_instante = momentoVisible(x, x.capas[m_capa]);
+    m_editando = true;
+    m_posicion = m_p.inicio(m_actual) + std::min(m_instante, x.duracion - 1);
+    cambiado();
+}
+
+qint64 Editor::momentoVisible(const Diapositiva &x, const Capa &c) const
+{
+    const auto &a = c.animaTexto;
+    const qint64 fin = c.termina(x.duracion), dura = fin - c.desde;
+    if (a.recorrido != Recorrido::Ninguno)
+        return c.desde + dura / 2;
+    const qint64 desde = c.desde + (a.entra == MovimientoTexto::Ninguno ? 0 : std::min(a.duraEntrada, dura / 2));
+    const qint64 hasta = fin - (a.sale == MovimientoTexto::Ninguno ? 1 : std::min(a.duraSalida, dura / 2));
+    return m_instante >= desde && m_instante <= hasta ? m_instante : desde;
+}
+
+void Editor::verTitulo()
+{
+    if (!d())
+        return;
+    pausar();
+    irA(aSegundos(m_p.inicio(m_actual) + std::max<qint64>(0, (c() ? c()->desde : 0) - baseTiempo / 4)));
+    reproducir();
+}
+
+void Editor::escribirMuestras(const QString &linea1, const QString &linea2)
+{
+    m_miniaturas->fijarTexto(c() ? *c() : Capa(), linea1, linea2);
+    ++m_muestras;
+    emit muestrasCambio();
 }
 
 QVariantMap Editor::marca() const
@@ -2280,8 +2450,7 @@ void Editor::usarPlantilla(const QString &id, const QString &titulo, const QStri
 void Editor::prepararMuestras()
 {
     m_miniaturas->fijar(m_p, d() ? d()->id : QString());
-    ++m_muestras;
-    emit muestrasCambio();
+    escribirMuestras({}, {});
 }
 
 void Editor::variarTransiciones()

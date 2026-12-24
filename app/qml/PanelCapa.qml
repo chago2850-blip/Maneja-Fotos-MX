@@ -7,6 +7,7 @@ ColumnLayout {
     id: raiz
     signal pedirCapa()
     signal pedirIcono(bool cambiar)
+    signal pedirTitulo(int parte) // 0 títulos, 1 entrada, 2 mientras se ve, 3 salida
     readonly property var capa: Editor.capa
     readonly property bool hay: capa.tipo !== undefined
     readonly property bool esTexto: capa.tipo === 2
@@ -32,7 +33,8 @@ ColumnLayout {
             icono: "texto"
             text: qsTr("Título")
             Layout.fillWidth: true
-            onClicked: Editor.agregarTexto(qsTr("Escribe aquí"))
+            ayuda: qsTr("Agregar un título animado")
+            onClicked: raiz.pedirTitulo(0)
         }
         Boton { icono: "icono"; ayuda: qsTr("Agregar un icono"); onClicked: raiz.pedirIcono(false) }
         Boton { icono: "color"; ayuda: qsTr("Agregar color o degradado"); onClicked: Editor.agregarColor() }
@@ -135,6 +137,24 @@ ColumnLayout {
                 }
             }
         }
+        Repeater {
+            model: [{ parte: 1, nombre: qsTr("Cómo entra"), lista: Editor.movimientosTexto, campo: "textoEntra" },
+                    { parte: 2, nombre: qsTr("Mientras se ve"), lista: Editor.permanencias, campo: "queda" },
+                    { parte: 3, nombre: qsTr("Cómo sale"), lista: Editor.movimientosTexto, campo: "textoSale" }]
+            RowLayout {
+                id: animacion
+                required property var modelData
+                Layout.fillWidth: true
+                Rotulo { Layout.preferredWidth: 104; text: animacion.modelData.nombre }
+                Boton {
+                    Layout.fillWidth: true
+                    text: animacion.modelData.lista[raiz.capa[animacion.modelData.campo] ?? 0] ?? ""
+                    Accessible.name: animacion.modelData.nombre + ": " + text
+                    onClicked: raiz.pedirTitulo(animacion.modelData.parte)
+                }
+            }
+        }
+        Boton { Layout.fillWidth: true; icono: "reproducir"; text: qsTr("Ver el título"); onClicked: Editor.verTitulo() }
         Plegable {
             visible: !raiz.esIcono
             titulo: qsTr("Datos automáticos")
@@ -205,30 +225,27 @@ ColumnLayout {
         }
         Interruptor { text: qsTr("Sombra"); valor: raiz.capa.sombra ?? false; onCambio: v => Editor.cambiarCapa("sombra", v) }
         Plegable {
-            titulo: raiz.esIcono ? qsTr("Entrada y salida del icono") : qsTr("Entrada y salida del título")
-            usado: (raiz.capa.textoEntra ?? 0) > 0 || (raiz.capa.textoSale ?? 0) > 0
-            Rotulo { text: qsTr("Cómo entra") }
-            Selector { model: Editor.movimientosTexto; currentIndex: raiz.capa.textoEntra ?? 0; Accessible.name: qsTr("Cómo entra"); onActivated: i => Editor.cambiarCapa("textoEntra", i) }
-            Deslizador { visible: (raiz.capa.textoEntra ?? 0) > 0; nombre: qsTr("Duración"); valor: raiz.capa.textoDuraEntrada ?? 1.5; de: 0.1; a: 10; decimales: 1; unidad: "s"; neutro: 1.5; onCambio: v => Editor.cambiarCapa("textoDuraEntrada", v) }
-            Rotulo { text: qsTr("Cómo sale") }
-            Selector { model: Editor.movimientosTexto; currentIndex: raiz.capa.textoSale ?? 0; Accessible.name: qsTr("Cómo sale"); onActivated: i => Editor.cambiarCapa("textoSale", i) }
-            Deslizador { visible: (raiz.capa.textoSale ?? 0) > 0; nombre: qsTr("Duración"); valor: raiz.capa.textoDuraSalida ?? 1; de: 0.1; a: 10; decimales: 1; unidad: "s"; neutro: 1; onCambio: v => Editor.cambiarCapa("textoDuraSalida", v) }
-            RowLayout {
-                visible: !raiz.esIcono && ((raiz.capa.textoEntra ?? 0) > 0 || (raiz.capa.textoSale ?? 0) > 0)
-                Layout.fillWidth: true
-                spacing: 4
-                Repeater {
-                    model: [qsTr("Por letra"), qsTr("Por palabra"), qsTr("Por renglón")]
-                    Boton {
-                        required property string modelData
-                        required property int index
-                        text: modelData
-                        Layout.fillWidth: true
-                        checked: raiz.capa.textoPieza === index
-                        onClicked: Editor.cambiarCapa("textoPieza", index)
-                    }
-                }
-            }
+            titulo: qsTr("Acabado")
+            usado: (raiz.capa.acabado ?? 0) > 0 || (raiz.capa.contorno ?? 0) > 0 || (raiz.capa.resplandor ?? 0) > 0 || (raiz.capa.espaciado ?? 0) !== 0 || conCaja
+            readonly property bool conCaja: (raiz.capa.caja?.a ?? 0) > 0
+            id: acabado
+            Selector { model: [qsTr("Color liso"), qsTr("Degradado"), qsTr("Metal"), qsTr("Solo el contorno")]; currentIndex: raiz.capa.acabado ?? 0; Accessible.name: qsTr("Acabado"); onActivated: i => Editor.cambiarCapa("acabado", i) }
+            Rotulo { visible: colorDos.visible; text: qsTr("Segundo color") }
+            Colores { id: colorDos; visible: raiz.capa.acabado === 1 || raiz.capa.acabado === 2; valor: raiz.capa.colorAcabado ?? "white"; onCambio: c => Editor.cambiarCapa("colorAcabado", c) }
+            Deslizador { nombre: qsTr("Contorno"); valor: raiz.capa.contorno ?? 0; a: 0.15; factor: 100; decimales: 1; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarCapa("contorno", v) }
+            Colores { visible: (raiz.capa.contorno ?? 0) > 0 && raiz.capa.acabado !== 3; valor: raiz.capa.colorContorno ?? "black"; onCambio: c => Editor.cambiarCapa("colorContorno", c) }
+            Deslizador { nombre: qsTr("Resplandor"); valor: raiz.capa.resplandor ?? 0; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarCapa("resplandor", v) }
+            Colores { visible: (raiz.capa.resplandor ?? 0) > 0; valor: raiz.capa.colorResplandor ?? "white"; onCambio: c => Editor.cambiarCapa("colorResplandor", c) }
+            Deslizador { visible: !raiz.esIcono; nombre: qsTr("Espacio entre letras"); valor: raiz.capa.espaciado ?? 0; de: -0.1; a: 1; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarCapa("espaciado", v) }
+            Interruptor { text: qsTr("Recuadro detrás"); valor: acabado.conCaja; onCambio: v => Editor.cambiarCapa("caja", v ? "#D81E72" : "transparent") }
+            Colores { visible: acabado.conCaja; valor: raiz.capa.caja ?? "white"; onCambio: c => Editor.cambiarCapa("caja", c) }
+            Deslizador { visible: acabado.conCaja; nombre: qsTr("Esquinas del recuadro"); valor: raiz.capa.esquinasCaja ?? 0; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarCapa("esquinasCaja", v) }
+        }
+        Plegable {
+            titulo: qsTr("Cruzar la pantalla")
+            usado: (raiz.capa.recorrido ?? 0) > 0
+            Selector { model: Editor.recorridos; currentIndex: raiz.capa.recorrido ?? 0; Accessible.name: qsTr("Cruzar la pantalla"); onActivated: i => Editor.cambiarCapa("recorrido", i) }
+            Rotulo { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Tarda lo mismo que el tiempo en que se ve. Para que vaya más despacio, alarga la diapositiva.") }
         }
     }
 
@@ -255,8 +272,19 @@ ColumnLayout {
         Colores { valor: raiz.capa.color1 ?? "white"; onCambio: c => Editor.cambiarCapa("color1", c) }
         Colores { visible: (raiz.capa.relleno ?? 0) > 0; valor: raiz.capa.color2 ?? "white"; onCambio: c => Editor.cambiarCapa("color2", c) }
         Deslizador { visible: raiz.capa.relleno === 1; nombre: qsTr("Dirección"); valor: raiz.capa.angulo ?? 90; de: 0; a: 360; unidad: "°"; neutro: 90; onCambio: v => Editor.cambiarCapa("angulo", v) }
+        Deslizador { nombre: qsTr("Ancho"); valor: raiz.capa.franjaAncho ?? 1; de: 0.002; a: 1; factor: 100; decimales: 1; unidad: "%"; neutro: 1; onCambio: v => Editor.cambiarCapa("franjaAncho", v) }
+        Deslizador { nombre: qsTr("Alto"); valor: raiz.capa.franjaAlto ?? 1; de: 0.002; a: 1; factor: 100; decimales: 1; unidad: "%"; neutro: 1; onCambio: v => Editor.cambiarCapa("franjaAlto", v) }
     }
 
+    Plegable {
+        visible: raiz.hay
+        titulo: qsTr("Cuándo se ve")
+        usado: (raiz.capa.desde ?? 0) > 0 || (raiz.capa.hasta ?? dura) < dura - 0.01
+        readonly property real dura: Editor.diapositiva.duracion ?? 1
+        id: cuando
+        Deslizador { nombre: qsTr("Aparece en"); valor: raiz.capa.desde ?? 0; a: cuando.dura; decimales: 1; unidad: "s"; neutro: 0; onCambio: v => Editor.cambiarCapa("desde", v) }
+        Deslizador { nombre: qsTr("Se quita en"); valor: raiz.capa.hasta ?? cuando.dura; a: cuando.dura; decimales: 1; unidad: "s"; neutro: cuando.dura; onCambio: v => Editor.cambiarCapa("hasta", v) }
+    }
     Rotulo {
         visible: raiz.esAjuste
         Layout.fillWidth: true

@@ -1,15 +1,18 @@
-Tercera versión de prueba de Maneja-Fotos-MX: pases de diapositivas con fotos, video, música y títulos.
+Cuarta versión de prueba de Maneja-Fotos-MX: pases de diapositivas con fotos, video, música y títulos.
 Es software libre (GPL-3.0-or-later), sin cuentas, sin marcas de agua, sin pagos y sin topes.
 
 ## Novedades
 
-- **Quince plantillas para todo el pase:** Recuerdos, Boda, Fiesta, México lindo, Ofrenda, Viaje, Cine, Galería, Revista, Neón,
-  Naturaleza, Infantil, Ritmo rápido, Cuaderno y Blanco y negro. Cambian fondos, marcos, títulos, movimiento y transiciones;
-  tus fotos y su orden se quedan igual, y un solo «deshacer» regresa el pase como estaba.
-- **Veintiocho transiciones nuevas:** fugas de luz, fuegos artificiales, polvo de oro, cubo, cambio de página, cempasúchil,
-  talavera, sarape, telón y muchas más. Ya son treinta y cuatro.
-- **Galerías en movimiento:** cada plantilla y cada transición se ve antes de usarla, con tus propias fotos.
-- **Variar en todo el pase:** un botón reparte transiciones distintas entre tus fotos.
+- **Títulos como en las películas:** el botón «Títulos», junto a tus fotos, abre veinticinco títulos listos para usar: aperturas de
+  estreno, suspenso, acción, neón o terror; rótulos con nombre y lugar; citas; créditos que suben; un relato que se aleja hacia el
+  horizonte, y cierres. Escribes tu texto y lo ves en movimiento antes de ponerlo.
+- **Treinta y cuatro animaciones de entrada y salida:** golpe, resorte, remolino, al rojo vivo, falla digital, humo, polvo, tinta y más,
+  por letra, palabra o renglón.
+- **Quince efectos mientras se ve:** ola, latido, neón que parpadea, brillo que pasa, reflector, arcoíris, fuego y otros.
+- **Acabados:** degradado, metal, contorno, resplandor, espacio entre letras y recuadro.
+- **Cuándo se ve cada capa:** elige en qué segundo aparece y en cuál se quita.
+
+La diapositiva de color, que estaba junto a tus fotos, ahora se agrega desde el menú.
 
 ## ¿Qué archivo descargo?
 

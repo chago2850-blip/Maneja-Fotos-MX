@@ -38,6 +38,7 @@ qt_add_qml_module(maneja-fotos-mx
         qml/DialogoSonidos.qml
         qml/DialogoTransiciones.qml
         qml/DialogoPlantillas.qml
+        qml/DialogoTitulos.qml
         qml/Escenario.qml
         qml/Galeria.qml
         qml/Guardar.qml
@@ -86,7 +87,7 @@ elseif(ANDROID)
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/paquetes/android"
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
-        QT_ANDROID_VERSION_CODE 3)
+        QT_ANDROID_VERSION_CODE 4)
 endif()
 
 include(GNUInstallDirs)

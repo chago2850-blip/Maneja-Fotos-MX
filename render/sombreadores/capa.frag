@@ -20,6 +20,9 @@ layout(std140, binding = 0) uniform U {
     vec4 mapa1;   // color de las sombras y fuerza del mapa de degradado
     vec4 mapa2;   // color de las luces
     vec4 pieza;   // parte de la capa que cubre este cuadro: x, y, ancho, alto
+    vec4 tinta;   // color lineal hacia el que se va, y cuánto
+    vec4 brillo;  // luz sobre el título completo: tipo, lugar, ancho y fuerza
+    vec4 ruido;   // tipo, cuánto borra, tamaño del grano en píxeles y número de la pieza
 };
 layout(binding = 1) uniform sampler2D imagen;
 
@@ -47,6 +50,45 @@ vec4 interpretar(vec4 c)
 
 vec4 leer(vec2 p) { return interpretar(texture(imagen, p)); }
 
+float azar(vec2 p)
+{
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+float nube(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(azar(i), azar(i + vec2(1.0, 0.0)), f.x), mix(azar(i + vec2(0.0, 1.0)), azar(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// La luz que recorre un título completo.
+vec4 iluminar(vec4 c)
+{
+    float proporcion = medida.w / max(medida.z, 1.0), d = lugar.x + (lugar.y - 0.5) * 0.4 * proporcion - brillo.y;
+    if (brillo.x < 1.5) {
+        float k = exp(-d * d / (brillo.z * brillo.z)) * brillo.w;
+        // Un texto blanco no puede brillar más: fuera del brillo se opaca un poco.
+        vec3 base = c.rgb * (1.0 - 0.5 * brillo.w * (1.0 - k) * smoothstep(0.35, 0.9, min(c.r, min(c.g, c.b)) / max(c.a, 0.001)));
+        return vec4(mix(base, vec3(c.a), k), c.a);
+    }
+    if (brillo.x < 2.5)
+        return c * mix(1.0 - brillo.w, 1.0, 1.0 - smoothstep(brillo.z * 0.6, brillo.z * 1.4, abs(d)));
+    if (brillo.x < 3.5) {
+        vec3 arco = clamp(abs(fract(lugar.x - brillo.y + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+        return vec4(mix(c.rgb, aLineal(0.15 + 0.85 * arco) * c.a, brillo.w), c.a);
+    }
+    if (brillo.x < 4.5) {
+        vec2 q = vec2(lugar.x / max(proporcion, 0.02), lugar.y) * 5.0;
+        float n = nube(q + vec2(0.0, brillo.y)) * 0.65 + nube(q * 2.7 + vec2(3.0, brillo.y * 1.9)) * 0.35;
+        float calor = clamp(lugar.y * 0.9 + n * 1.1 - 0.45, 0.0, 1.0);
+        vec3 fuego = mix(mix(vec3(0.45, 0.01, 0.0), vec3(1.0, 0.16, 0.0), smoothstep(0.0, 0.45, calor)), vec3(1.0, 0.75, 0.18), smoothstep(0.4, 1.0, calor));
+        return vec4(mix(c.rgb, fuego * c.a, brillo.w), c.a);
+    }
+    return c * smoothstep(0.47, 0.6, gl_FragCoord.w); // se pierde a lo lejos
+}
+
 // Disco de muestras en espiral con peso de campana; el nivel de detalle cubre el espacio entre ellas.
 vec4 desenfocar(vec2 centro, float radio)
 {
@@ -63,7 +105,7 @@ vec4 desenfocar(vec2 centro, float radio)
         float peso = exp(-2.5 * d * d);
         suma += peso;
         // Con margen, afuera de la capa no hay nada; sin él, se prolonga la orilla.
-        if (medida.x > 0.0 && (min(q.x, q.y) < 0.0 || max(q.x, q.y) > 1.0))
+        if (medida.x > 0.0 && (any(lessThan(q, pieza.xy)) || any(greaterThan(q, pieza.xy + pieza.zw))))
             continue;
         vec4 c = textureLod(imagen, zona.xy + clamp(q, 0.0, 1.0) * zona.zw, nivel);
         s += interpretar(c) * peso;
@@ -185,7 +227,11 @@ void main()
         // La sombra sigue la silueta de la capa o, si es un recorte, la de su transparencia.
         float a = datos.y > 0.5 ? 1.0 - smoothstep(-efecto.z, efecto.z, distancia(p - vec2(0.0, efecto.w)))
                                 : desenfocar(lugar - vec2(0.0, efecto.w / medida.w), efecto.z).a;
-        color = vec4(0.0, 0.0, 0.0, datos.x * a);
+        // El resplandor de un título usa el mismo camino, con color y más fuerza.
+        a = datos.x * min(1.0, a * (1.0 + relleno.w));
+        color = vec4(color1.rgb * a, a);
+        if (brillo.x > 4.5)
+            color = iluminar(color);
         return;
     }
     vec4 c;
@@ -205,6 +251,14 @@ void main()
     }
     if (datos.w > 0.5)
         c = ajustar(c);
+    if (brillo.x > 0.5)
+        c = iluminar(c);
+    c.rgb = mix(c.rgb, tinta.rgb * c.a, tinta.a);
+    if (ruido.x > 0.5) {
+        vec2 q = lugar * medida.zw / ruido.z + ruido.w * 17.0;
+        float n = ruido.x < 1.5 ? azar(floor(q)) * 0.55 + nube(q * 0.12) * 0.45 : nube(q) * 0.7 + nube(q * 2.9) * 0.3;
+        c *= smoothstep(-0.12, 0.0, n - ruido.y * 1.12);
+    }
 
     float cubre = 1.0;
     if (forma.x > 0.5 || forma.y > 0.0 || forma.z > 0.0 || forma.w > 0.0) {

@@ -67,6 +67,9 @@ class Editor : public QObject {
     Q_PROPERTY(bool hayAspecto READ hayAspecto NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap marca READ marca NOTIFY fichaCambio)
     Q_PROPERTY(QStringList movimientosTexto READ listaMovimientosTexto CONSTANT)
+    Q_PROPERTY(QStringList permanencias READ listaPermanencias CONSTANT)
+    Q_PROPERTY(QStringList recorridos READ listaRecorridos CONSTANT)
+    Q_PROPERTY(QVariantList titulos READ listaTitulos CONSTANT)
     Q_PROPERTY(QVariantList plantillas READ listaPlantillas CONSTANT)
     Q_PROPERTY(int muestras READ muestras NOTIFY muestrasCambio) // cambia cuando hay que volver a dibujar las muestras
     Q_PROPERTY(QVariantList curvas READ listaCurvas CONSTANT)
@@ -109,6 +112,9 @@ public:
     QVariantMap capa() const;
     QVariantMap marca() const;
     QStringList listaMovimientosTexto() const;
+    QStringList listaPermanencias() const;
+    QStringList listaRecorridos() const;
+    QVariantList listaTitulos() const;
     QVariantList listaPlantillas() const;
     int muestras() const { return m_muestras; }
     QVariantMap musica() const; // la pista elegida
@@ -252,6 +258,11 @@ public:
     // Viste todo el pase con una plantilla incluida; la portada y el cierre solo van si traen texto.
     Q_INVOKABLE void usarPlantilla(const QString &id, const QString &titulo, const QString &cierre, bool conservar, bool conMusica);
     Q_INVOKABLE void prepararMuestras();
+    // Lo que la persona escribió en la galería de títulos, para verlo en las muestras. También toma la capa elegida.
+    Q_INVOKABLE void escribirMuestras(const QString &linea1, const QString &linea2);
+    // Un título de cine sobre la diapositiva elegida o en una suya. Sin texto, lleva el de ejemplo.
+    Q_INVOKABLE void usarTitulo(const QString &id, const QString &linea1, const QString &linea2, bool enDiapositivaNueva);
+    Q_INVOKABLE void verTitulo(); // reproduce desde que entra la capa elegida
     Q_INVOKABLE void variarTransiciones(); // una distinta en cada cambio
     Q_INVOKABLE void importarMarca(const QUrl &archivo);
     Q_INVOKABLE void cambiarMarca(const QString &campo, double valor); // lugar, tamano, margen u opacidad
@@ -318,6 +329,8 @@ private:
     const Capa *c() const;
     void ponerValor(Animable &a, double v, bool animada);
     QSizeF natural(const Capa &capa) const;
+    // El instante elegido si ahí el título ya entró y aún no sale; si no, el primero en que se ve completo.
+    qint64 momentoVisible(const Diapositiva &x, const Capa &capa) const;
     QString nombreDe(const Capa &capa) const;
     Capa capaDe(const Medio &m);
     static void mover(Capa &c, const QString &tipo, qint64 duracion);

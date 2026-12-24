@@ -3,6 +3,7 @@
 #include "medios/ff.h"
 #include "medios/mezclador.h"
 #include "nucleo/archivo.h"
+#include "nucleo/titulos.h"
 #include "render/compositor.h"
 #include "render/exportador.h"
 #include "render/paseweb.h"
@@ -278,6 +279,57 @@ void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
             const double m = std::min(diferencia(medio, dib.imagen(a, de)), diferencia(medio, dib.imagen(b, 0)));
             comprobar(x < 1 && y < 1 && m > 3, QStringLiteral("transición %1: empieza a %2, termina a %3, a la mitad %4")
                                                    .arg(QLatin1String(t.id)).arg(x, 0, 'f', 2).arg(y, 0, 'f', 2).arg(m, 0, 'f', 1));
+        }
+    }
+    // Cada animación de texto empieza y termina sin nada en la pantalla, y en medio deja el texto tal cual.
+    {
+        Proyecto p = base;
+        p.marca = {};
+        Diapositiva d;
+        d.id = nuevoId();
+        d.duracion = 3 * baseTiempo;
+        d.fondo = QColor(30, 20, 40);
+        p.diapositivas = {d};
+        const QImage vacio = dib.imagen(p, 0);
+        Capa c;
+        c.id = nuevoId();
+        c.tipo = TipoCapa::Texto;
+        c.texto.contenido = QStringLiteral("Ave");
+        c.texto.tamano = 0.4;
+        c.animaTexto.duraEntrada = c.animaTexto.duraSalida = baseTiempo;
+        p.diapositivas[0].capas = {c};
+        const QImage quieto = dib.imagen(p, d.duracion / 2);
+        const auto con = [&](const AnimacionTexto &a, qint64 t) {
+            p.diapositivas[0].capas[0].animaTexto = a;
+            return dib.imagen(p, t);
+        };
+        for (int m = 1; m < cuantosMovimientosTexto; ++m) {
+            AnimacionTexto a = c.animaTexto;
+            a.entra = a.sale = MovimientoTexto(m);
+            const double x = diferencia(con(a, 0), vacio), y = diferencia(con(a, d.duracion / 2), quieto), z = diferencia(con(a, d.duracion - 1), vacio);
+            const double u = std::min(diferencia(con(a, baseTiempo / 2), vacio), diferencia(con(a, d.duracion - baseTiempo / 2), vacio));
+            comprobar(x < 0.3 && y < 0.3 && z < 0.3 && u > 0.3, QStringLiteral("texto, animación %1: antes %2, en medio %3, después %4, a la mitad %5")
+                                                         .arg(m).arg(x, 0, 'f', 2).arg(y, 0, 'f', 2).arg(z, 0, 'f', 2).arg(u, 0, 'f', 1));
+        }
+        for (int q = 1; q < cuantasPermanencias; ++q) {
+            AnimacionTexto a = c.animaTexto;
+            a.queda = Permanencia(q);
+            a.fuerza = 1;
+            double x = 0;
+            for (int k = 6; k < 13; ++k)
+                x = std::max(x, diferencia(con(a, d.duracion * k / 16), quieto));
+            comprobar(x > 0.2, QStringLiteral("texto, mientras se ve %1: %2").arg(q).arg(x, 0, 'f', 1));
+        }
+        for (const TipoTitulo &k : titulos()) {
+            Diapositiva t = d;
+            t.duracion = 6 * baseTiempo;
+            const Titulo r = armarTitulo(QLatin1String(k.id), QStringLiteral("Hola"), QStringLiteral("a todos"), p.lienzo, 0, t.duracion);
+            t.capas = r.capas;
+            p.diapositivas = {t};
+            double x = 0;
+            for (int n : {4, 7, 8, 10})
+                x = std::max(x, diferencia(dib.imagen(p, t.duracion * n / 16), vacio));
+            comprobar(x > 0.2, QStringLiteral("título %1: %2").arg(QLatin1String(k.id)).arg(x, 0, 'f', 1));
         }
     }
     comparar(QStringLiteral("quitar un color"), pintar("clave", [&](Diapositiva &d) {

@@ -5,12 +5,12 @@ import QtQuick.Controls.Basic
 // Una opción de galería que se mueve sola. La hoja trae sus cuadros acomodados en renglones de seis.
 AbstractButton {
     id: raiz
-    required property string clase // «transicion» o «plantilla»
+    required property string clase // como las conoce Miniaturas::muestra
     required property string cual
     required property int cuadros
     property int reloj // avanza uno por cuadro
     property string nota
-    readonly property real proporcion: Editor.lienzo.width / Editor.lienzo.height
+    property real proporcion: Editor.lienzo.width / Editor.lienzo.height
     readonly property int altoImagen: Math.round(width / Math.max(proporcion, 1.2))
     implicitHeight: altoImagen + pie.height
     Accessible.name: nota ? text + ". " + nota : text

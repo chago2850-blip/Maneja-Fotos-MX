@@ -13,6 +13,7 @@ Cuadro {
     property alias cabecera: arriba.data
     property int anchoCelda: 200
     property int altoPie: 30
+    property real proporcion: Editor.lienzo.width / Editor.lienzo.height
     readonly property bool baja: height < 480 // en un teléfono acostado las muestras necesitan todo el alto
     signal elegir(string id)
     width: Math.min(920, parent.width - (Tema.tactil ? 16 : 48))
@@ -32,7 +33,7 @@ Cuadro {
         ScrollBar.vertical: ScrollBar {}
         readonly property int columnas: Math.max(2, Math.floor((width - 10) / (raiz.baja ? 120 : raiz.anchoCelda)))
         cellWidth: Math.floor((width - 10) / columnas)
-        cellHeight: Math.round((cellWidth - 8) / Math.max(Editor.lienzo.width / Editor.lienzo.height, 1.2)) + (raiz.baja ? 30 : raiz.altoPie) + 8
+        cellHeight: Math.round((cellWidth - 8) / Math.max(raiz.proporcion, 1.2)) + (raiz.baja ? 30 : raiz.altoPie) + 8
         model: raiz.visible ? raiz.opciones : []
         delegate: Item {
             id: celda
@@ -46,6 +47,7 @@ Cuadro {
                 cual: celda.modelData.id
                 cuadros: raiz.cuadros
                 reloj: rejilla.reloj
+                proporcion: raiz.proporcion
                 text: celda.modelData.nombre
                 nota: raiz.baja ? "" : celda.modelData.nota ?? ""
                 checked: raiz.elegida === cual

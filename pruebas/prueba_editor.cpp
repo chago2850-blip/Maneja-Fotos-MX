@@ -465,6 +465,83 @@ private slots:
         QCOMPARE(e.pistas().size(), 1);
     }
 
+    void titulosDeCine()
+    {
+        Editor e(nullptr);
+        // Sin ninguna foto, el título hace su propia diapositiva.
+        e.usarTitulo("estreno", "Mi boda", "", false);
+        QCOMPARE(e.cuenta(), 1);
+        QCOMPARE(e.capa()["texto"].toString(), QString("Mi boda"));
+        e.deshacer();
+        QCOMPARE(e.cuenta(), 0);
+        e.importar(m_fotos);
+        QVERIFY(esperarImportacion(e, 4));
+        e.elegirDiapositiva(1);
+        const Proyecto antes = e.proyecto();
+        QCOMPARE(e.listaMovimientosTexto().size(), cuantosMovimientosTexto);
+        QCOMPARE(e.listaPermanencias().size(), cuantasPermanencias);
+        QCOMPARE(e.listaRecorridos().size(), cuantosRecorridos);
+        QCOMPARE(e.listaTitulos().size(), 25);
+        for (const QVariant &k : e.listaTitulos()) {
+            const QString id = k.toMap()["id"].toString();
+            for (bool aparte : {false, true}) {
+                e.usarTitulo(id, "Hola", "a todos", aparte);
+                QCOMPARE(e.cuenta(), aparte ? 5 : 4);
+                QVERIFY2(e.capa()["texto"].toString().contains("Hola"), qPrintable(id));
+                const Diapositiva &d = e.proyecto().diapositivas[e.actual()];
+                QCOMPARE(principalDe(d) != nullptr, !aparte);
+                for (const Capa &c : d.capas) {
+                    QVERIFY(c.termina(d.duracion) > c.desde && c.termina(d.duracion) <= d.duracion);
+                    QVERIFY(c.tipo != TipoCapa::Texto || !c.texto.icono.isEmpty() || QFontDatabase::families().contains(c.texto.fuente));
+                    QVERIFY2(c.texto.icono.isEmpty() || !caminoIcono(c.texto.icono).isEmpty(), qPrintable(c.texto.icono));
+                }
+                // Queda en un momento en que ya se ve.
+                const double t = e.instante();
+                QVERIFY(t >= e.capa()["desde"].toDouble() && t < e.capa()["hasta"].toDouble());
+                e.deshacer();
+                QCOMPARE(e.proyecto(), antes);
+                e.elegirDiapositiva(1);
+            }
+        }
+        // El de apertura, estando en la primera foto, va antes de ella.
+        e.elegirDiapositiva(0);
+        e.usarTitulo("neon", "Hola", "", true);
+        QCOMPARE(e.actual(), 0);
+        QVERIFY(!principalDe(e.proyecto().diapositivas[0]));
+
+        e.cambiarCapa("acabado", 2);
+        e.cambiarCapa("contorno", 0.05);
+        e.cambiarCapa("caja", "#D81E72");
+        e.cambiarCapa("queda", 3);
+        e.cambiarCapa("recorrido", 3);
+        const Capa &c = e.proyecto().diapositivas[0].capas[e.capaActual()];
+        QVERIFY(c.texto.acabado == 2 && c.texto.contorno == 0.05 && c.texto.caja == QColor("#D81E72") && c.texto.corrido);
+        QVERIFY(c.animaTexto.queda == Permanencia::Mecer && c.animaTexto.recorrido == Recorrido::Izquierda);
+        const double dura = e.diapositiva()["duracion"].toDouble();
+        e.cambiarCapa("hasta", 2);
+        e.cambiarCapa("desde", 5);
+        QVERIFY(e.capa()["desde"].toDouble() < 2);
+        e.cambiarCapa("hasta", dura);
+        QCOMPARE(e.capa()["hasta"].toDouble(), dura);
+        QCOMPARE(e.proyecto().diapositivas[0].capas[e.capaActual()].hasta, 0);
+
+        Miniaturas m;
+        const auto pedir = [&m](const char *cual) {
+            std::unique_ptr<QQuickImageResponse> r(m.requestImageResponse(QLatin1String(cual), QSize(0, 36)));
+            QSignalSpy lista(r.get(), &QQuickImageResponse::finished);
+            lista.wait(20000);
+            const std::unique_ptr<QQuickTextureFactory> t(r->textureFactory());
+            return t ? t->image() : QImage();
+        };
+        m.fijar(e.proyecto(), e.proyecto().diapositivas[1].id);
+        m.fijarTexto(c, "Hola", "");
+        QCOMPARE(pedir("titulo/neon/1").size(), QSize(64 * 6, 36 * 8));
+        QCOMPARE(pedir("titulo-foto/rotulo-lugar/1").size(), QSize(64 * 6, 36 * 8));
+        const QImage hoja = pedir("texto-entra/11/1");
+        QCOMPARE(hoja.size(), QSize(72 * 6, 36 * 4));
+        QVERIFY(hoja.copy(0, 0, 72, 36) != hoja.copy(72 * 5, 36 * 3, 72, 36));
+    }
+
     void plantillas()
     {
         Editor e(nullptr);

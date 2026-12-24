@@ -75,6 +75,8 @@ ApplicationWindow {
     Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: "Ctrl+Shift+S"; onTriggered: ventana.guardarEn(guardarComo, "mfmx") }
     Action { id: aBuscar; text: qsTr("Buscar archivos perdidos…"); enabled: Editor.perdidos > 0; onTriggered: carpetaPerdidos.open() }
     Action { id: aPlantillas; text: qsTr("Plantillas…"); shortcut: "Ctrl+T"; enabled: Editor.cuenta > 0; onTriggered: plantillas.open() }
+    Action { id: aTitulos; text: qsTr("Títulos…"); shortcut: "Ctrl+Shift+T"; onTriggered: titulos.pedir(0) }
+    Action { id: aColor; text: qsTr("Agregar diapositiva de color"); onTriggered: Editor.agregarDiapositiva() }
     Action { id: aTransiciones; text: qsTr("Transiciones…"); enabled: Editor.cuenta > 0; onTriggered: transiciones.open() }
     Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0; onTriggered: exportar.open() }
     Action { id: aPresentar; text: qsTr("Presentar a pantalla completa"); shortcut: "F5"; enabled: Editor.cuenta > 0; onTriggered: Editor.presentar(true) }
@@ -119,7 +121,9 @@ ApplicationWindow {
                     OpcionMenu { action: aBuscar }
                     OpcionMenu { action: aNube; visible: !Editor.movil; height: visible ? implicitHeight : 0 }
                     OpcionMenu { action: aPlantillas }
+                    OpcionMenu { action: aTitulos }
                     OpcionMenu { action: aTransiciones }
+                    OpcionMenu { action: aColor }
                     OpcionMenu { action: aPresentar }
                     OpcionMenu { action: aExportar }
                     OpcionMenu { action: aWeb }
@@ -241,7 +245,7 @@ ApplicationWindow {
                     id: panel
                     width: hoja.width - 10
                     implicitHeight: [pCapa, pDiapositiva, pMusica][ventana.pestana].implicitHeight
-                    PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open(); onPedirIcono: c => iconos.pedir(c) }
+                    PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open(); onPedirIcono: c => iconos.pedir(c); onPedirTitulo: p => titulos.pedir(p) }
                     PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1; onPedirMarca: imagenMarca.open(); onPedirTransiciones: transiciones.open() }
                     PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: otra => { cancion.otraPista = otra; cancion.open() }; onPedirSonido: sonidos.open() }
                 }
@@ -262,7 +266,7 @@ ApplicationWindow {
                 Layout.fillWidth: false
                 spacing: 6
                 Boton { icono: "mas"; text: ventana.compacta ? "" : qsTr("Fotos y videos"); ayuda: qsTr("Agregar fotos y videos"); Layout.fillWidth: true; enabled: !Editor.importando; onClicked: fotos.open() }
-                Boton { icono: "texto"; text: ventana.compacta ? "" : qsTr("Diapositiva de color"); ayuda: qsTr("Agregar una diapositiva de color"); Layout.fillWidth: true; onClicked: Editor.agregarDiapositiva() }
+                Boton { icono: "texto"; text: ventana.compacta ? "" : qsTr("Títulos"); ayuda: qsTr("Agregar un título animado, como en las películas"); Layout.fillWidth: true; onClicked: titulos.pedir(0) }
             }
             Tendedero {
                 Layout.fillWidth: true
@@ -350,6 +354,7 @@ ApplicationWindow {
     DialogoIconos { id: iconos }
     DialogoPlantillas { id: plantillas; onPedirPase: paseTema.open() }
     DialogoTransiciones { id: transiciones }
+    DialogoTitulos { id: titulos; onPuesto: ventana.pestana = 0 }
     FileDialog { id: paseTema; nameFilters: ventana.tiposProyecto; onAccepted: Editor.usarPaseComoTema(selectedFile) }
     DialogoExportar {
         id: exportar

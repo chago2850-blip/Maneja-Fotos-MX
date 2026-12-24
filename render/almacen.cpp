@@ -5,9 +5,11 @@
 
 #include <QColorSpace>
 #include <QFloat16>
+#include <QGlyphRun>
 #include <QImageReader>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRawFont>
 #include <QTextBoundaryFinder>
 #include <QTextLayout>
 #include <QThread>
@@ -250,7 +252,12 @@ struct Acomodo {
     QPainterPath letras;
     QSizeF tamano;
     double margen;
-    QList<QRectF> piezas[3]; // letras, palabras y renglones
+    double renglon = 0, primero = 0; // altura de un renglón y dónde empieza el primero
+    struct Trozo {
+        QPainterPath camino;
+        QRectF caja; // con su margen
+    };
+    QList<Trozo> trozos[3]; // letras, palabras y renglones
 };
 
 Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
@@ -260,23 +267,26 @@ Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
     f.setPixelSize(std::max(1, int(std::lround(e.tamano * altoReferencia))));
     f.setWeight(e.negrita ? QFont::Bold : QFont::Normal);
     f.setItalic(e.cursiva);
+    f.setLetterSpacing(QFont::AbsoluteSpacing, e.espaciado * f.pixelSize());
     f.setHintingPreference(QFont::PreferNoHinting);
     f.setStyleStrategy(QFont::NoSubpixelAntialias);
 
     if (!e.icono.isEmpty()) {
         Acomodo r;
         const double lado = e.tamano * altoReferencia;
-        r.margen = lado * 0.08;
+        r.margen = lado * (0.08 + e.contorno);
+        r.renglon = lado;
+        r.primero = r.margen;
         r.tamano = QSizeF(lado + 2 * r.margen, lado + 2 * r.margen);
         r.letras = (QTransform::fromScale(lado / 24, lado / 24) * QTransform::fromTranslate(r.margen, r.margen)).map(caminoIcono(e.icono));
         r.letras.setFillRule(Qt::OddEvenFill);
-        for (auto &p : r.piezas)
-            p = {QRectF(0, 0, 1, 1)};
+        for (auto &q : r.trozos)
+            q = {{r.letras, QRectF({0, 0}, r.tamano)}};
         return r;
     }
 
     QTextOption op;
-    op.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    op.setWrapMode(e.corrido ? QTextOption::NoWrap : QTextOption::WrapAtWordBoundaryOrAnywhere);
     Acomodo r;
     const QFontMetricsF fm(f);
     double y = 0, mayor = 1;
@@ -284,7 +294,11 @@ Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
         QPainterPath camino;
         double ancho;
         QPointF en;
-        QList<std::pair<double, double>> letras, palabras; // desde y hasta, en horizontal
+        struct Corte {
+            double izq, der;
+            QPainterPath camino;
+        };
+        QList<Corte> letras, palabras;
     };
     QList<Renglon> renglones;
     const QString contenido = e.contenido.isEmpty() ? QStringLiteral(" ") : e.contenido;
@@ -297,80 +311,106 @@ Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
             QPainterPath c;
             const QString texto = parrafo.mid(linea.textStart(), linea.textLength());
             c.addText(0, 0, f, texto.trimmed());
-            Renglon g{c, linea.naturalTextWidth(), {0, y + fm.ascent()}, {}, {}};
+            // El espacio que sigue a la última letra no cuenta: descentraría el renglón.
+            const double largo = std::max(1.0, linea.naturalTextWidth() - e.espaciado * f.pixelSize());
+            Renglon g{c, largo, {0, y + fm.ascent()}, {}, {}};
             auto cortar = [&](QTextBoundaryFinder::BoundaryType tipo, auto &lista) {
                 QTextBoundaryFinder b(tipo, texto);
                 for (qsizetype a = 0, z = b.toNextBoundary(); z >= 0; a = z, z = b.toNextBoundary()) {
                     if (texto.mid(a, z - a).trimmed().isEmpty())
                         continue;
+                    // De los signos ya acomodados, para no perder las ligaduras ni los enlaces de cada escritura.
+                    QPainterPath trozo;
+                    for (const QGlyphRun &g : linea.glyphRuns(int(linea.textStart() + a), int(z - a))) {
+                        const auto numeros = g.glyphIndexes();
+                        const auto lugares = g.positions();
+                        for (qsizetype i = 0; i < numeros.size(); ++i)
+                            trozo.addPath(g.rawFont().pathForGlyph(numeros[i]).translated(lugares[i].x(), lugares[i].y() - linea.y() - linea.ascent()));
+                    }
                     const double xa = linea.cursorToX(int(linea.textStart() + a)), xz = linea.cursorToX(int(linea.textStart() + z));
                     // Un signo va con la palabra que tiene pegada.
-                    if (tipo == QTextBoundaryFinder::Word && a > 0 && !texto[a - 1].isSpace() && !lista.isEmpty())
-                        lista.last().second = std::max(xa, xz);
-                    else
-                        lista.append({std::min(xa, xz), std::max(xa, xz)});
+                    if (tipo == QTextBoundaryFinder::Word && a > 0 && !texto[a - 1].isSpace() && !lista.isEmpty()) {
+                        lista.last().der = std::max(xa, xz);
+                        lista.last().camino.addPath(trozo);
+                    } else {
+                        lista.append({std::min(xa, xz), std::max(xa, xz), trozo});
+                    }
                 }
             };
             cortar(QTextBoundaryFinder::Grapheme, g.letras);
             cortar(QTextBoundaryFinder::Word, g.palabras);
             renglones.append(g);
-            mayor = std::max(mayor, linea.naturalTextWidth());
+            mayor = std::max(mayor, largo);
             y += fm.height();
         }
         tl.endLayout();
     }
     // Espacio para la sombra y para letras que sobresalen de su caja.
-    r.margen = f.pixelSize() * 0.25;
+    r.margen = f.pixelSize() * (0.25 + e.contorno);
+    r.renglon = fm.height();
+    r.primero = r.margen;
     for (Renglon &g : renglones) {
         const double x = (mayor - g.ancho) * e.alineacion / 2;
         r.letras.addPath(g.camino.translated(r.margen + x, r.margen + g.en.y()));
     }
     r.letras.setFillRule(Qt::WindingFill);
     r.tamano = QSizeF(mayor + 2 * r.margen, y + 2 * r.margen);
-    // Entre todas las piezas de un renglón cubren todo su ancho, y entre los renglones, todo el alto.
     for (qsizetype i = 0; i < renglones.size(); ++i) {
         const Renglon &g = renglones[i];
         const double x = r.margen + (mayor - g.ancho) * e.alineacion / 2;
-        const double arriba = i ? r.margen + fm.height() * double(i) : 0;
-        const double abajo = i + 1 < renglones.size() ? r.margen + fm.height() * double(i + 1) : r.tamano.height();
-        auto agregar = [&](QList<QRectF> &a, const QList<std::pair<double, double>> &cortes) {
-            for (qsizetype k = 0; k < cortes.size(); ++k) {
-                const double izq = k ? x + (cortes[k - 1].second + cortes[k].first) / 2 : 0;
-                const double der = k + 1 < cortes.size() ? x + (cortes[k].second + cortes[k + 1].first) / 2 : r.tamano.width();
-                a.append(QRectF(izq / r.tamano.width(), arriba / r.tamano.height(), (der - izq) / r.tamano.width(),
-                                (abajo - arriba) / r.tamano.height()));
-            }
+        const auto agregar = [&](QList<Acomodo::Trozo> &a, double izq, double der, QPainterPath c) {
+            c.setFillRule(Qt::WindingFill);
+            a.append({c.translated(x, r.margen + g.en.y()),
+                      QRectF(x + izq - r.margen, r.renglon * double(i), der - izq + 2 * r.margen, r.renglon + 2 * r.margen)});
         };
-        agregar(r.piezas[0], g.letras);
-        agregar(r.piezas[1], g.palabras);
+        for (const auto &c : g.letras)
+            agregar(r.trozos[0], c.izq, c.der - e.espaciado * f.pixelSize(), c.camino);
+        for (const auto &c : g.palabras)
+            agregar(r.trozos[1], c.izq, c.der - e.espaciado * f.pixelSize(), c.camino);
         if (!g.letras.isEmpty())
-            agregar(r.piezas[2], {{0, g.ancho}});
+            agregar(r.trozos[2], 0, g.ancho, g.camino);
     }
     return r;
 }
 
-void desenfocar(QImage &im, int radio)
+// Las piezas separadas, para que al moverse ninguna lleve un pedazo de su vecina.
+struct Suelto {
+    Acomodo a;
+    QList<QRectF> fuentes; // de cada trozo, en fracciones
+};
+Suelto soltar(const Acomodo &a, PiezaTexto pieza)
 {
-    // Tres pasadas de promedio móvil se aproximan a un desenfoque gaussiano.
-    const int w = im.width(), h = im.height();
-    std::vector<uchar> linea(size_t(std::max(w, h)));
-    auto pasar = [&](uchar *p, int paso, int n) {
-        for (int i = 0; i < n; ++i)
-            linea[size_t(i)] = p[qsizetype(i) * paso];
-        int suma = 0;
-        for (int i = -radio; i <= radio; ++i)
-            suma += i >= 0 && i < n ? linea[size_t(i)] : 0;
-        for (int i = 0; i < n; ++i) {
-            p[qsizetype(i) * paso] = uchar(suma / (2 * radio + 1));
-            suma += (i + radio + 1 < n ? linea[size_t(i + radio + 1)] : 0) - (i - radio >= 0 ? linea[size_t(i - radio)] : 0);
-        }
-    };
-    for (int k = 0; k < 3; ++k) {
-        for (int y = 0; y < h; ++y)
-            pasar(im.scanLine(y), 1, w);
-        for (int x = 0; x < w; ++x)
-            pasar(im.bits() + x, int(im.bytesPerLine()), h);
+    Suelto r;
+    const QList<Acomodo::Trozo> &trozos = a.trozos[int(pieza)];
+    double area = 0, ancho = 1;
+    for (const auto &t : trozos) {
+        area += t.caja.width();
+        ancho = std::max(ancho, t.caja.width());
     }
+    // Los renglones de la hoja caen en múltiplos del renglón del título, para que el degradado coincida.
+    const double alto = trozos.isEmpty() ? 1 : trozos.first().caja.height();
+    const double paso = a.renglon * std::ceil(alto / a.renglon - 1e-6);
+    ancho = std::max(ancho, std::sqrt(area * paso));
+    double x = 0, y = 0;
+    QList<QPointF> lugares;
+    for (const auto &t : trozos) {
+        if (x > 0 && x + t.caja.width() > ancho + 1) {
+            x = 0;
+            y += paso;
+        }
+        lugares.append({x, y});
+        r.a.letras.addPath(t.camino.translated(QPointF(x, y) - t.caja.topLeft()));
+        x += t.caja.width();
+    }
+    r.a.letras.setFillRule(a.letras.fillRule());
+    r.a.tamano = QSizeF(ancho, y + alto);
+    r.a.margen = a.margen;
+    r.a.renglon = a.renglon;
+    r.a.primero = a.primero;
+    for (qsizetype i = 0; i < trozos.size(); ++i)
+        r.fuentes.append(QRectF(lugares[i].x() / r.a.tamano.width(), lugares[i].y() / r.a.tamano.height(),
+                                trozos[i].caja.width() / r.a.tamano.width(), trozos[i].caja.height() / r.a.tamano.height()));
+    return r;
 }
 
 } // namespace
@@ -378,34 +418,54 @@ void desenfocar(QImage &im, int radio)
 static QImage pintar(const EstiloTexto &e, const Acomodo &a, double escala)
 {
     const QSize px = (a.tamano * escala).toSize().expandedTo({1, 1});
-    auto trazar = [&](QImage &im, QColor color, double dy) {
+    const double lado = e.tamano * altoReferencia;
+    auto trazar = [&](QImage &im, const QBrush &relleno, const QColor &borde) {
         QPainter p(&im);
         p.setRenderHint(QPainter::Antialiasing);
         p.scale(px.width() / a.tamano.width(), px.height() / a.tamano.height());
-        p.translate(0, dy);
-        p.fillPath(a.letras, color);
+        // El contorno va detrás: así no adelgaza las letras.
+        if (const double grueso = std::max(e.contorno, e.acabado == 3 ? 0.015 : 0.0); grueso > 0)
+            p.strokePath(a.letras, QPen(borde, 2 * grueso * lado, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        if (e.acabado == 3) {
+            p.setCompositionMode(QPainter::CompositionMode_Clear);
+            p.fillPath(a.letras, Qt::black);
+        } else {
+            p.fillPath(a.letras, relleno);
+        }
     };
     QImage im(px, QImage::Format_ARGB32_Premultiplied);
     im.fill(Qt::transparent);
-    if (e.sombra) {
-        QImage sombra(px, QImage::Format_Alpha8);
-        sombra.fill(0);
-        trazar(sombra, Qt::black, a.margen * 0.16);
-        desenfocar(sombra, std::max(1, int(a.margen * 0.16 * escala)));
-        QImage negra(px, QImage::Format_ARGB32_Premultiplied);
-        negra.fill(QColor(0, 0, 0, 190));
-        negra.setAlphaChannel(sombra);
-        QPainter p(&im);
-        p.setOpacity(0.75);
-        p.drawImage(0, 0, negra);
+    QBrush relleno(e.color);
+    if (e.acabado == 1 || e.acabado == 2) {
+        // El degradado se repite en cada renglón.
+        QLinearGradient g(0, a.primero + a.renglon * 0.2, 0, a.primero + a.renglon * 1.2);
+        g.setSpread(QGradient::RepeatSpread);
+        if (e.acabado == 1) {
+            g.setStops({{0, e.color}, {0.65, e.color2}, {0.8, e.color2}, {1, e.color}});
+        } else {
+            // Claro arriba, un corte oscuro a la mitad y otra vez claro: como un metal que refleja el horizonte.
+            const auto mezcla = [](QColor x, QColor y, float k) {
+                return QColor::fromRgbF(x.redF() + (y.redF() - x.redF()) * k, x.greenF() + (y.greenF() - x.greenF()) * k, x.blueF() + (y.blueF() - x.blueF()) * k, x.alphaF());
+            };
+            g.setStops({{0, mezcla(e.color, Qt::white, 0.75f)}, {0.18, e.color}, {0.33, mezcla(e.color, e.color2, 0.6f)}, {0.37, e.color2},
+                        {0.52, e.color}, {0.62, mezcla(e.color, Qt::white, 0.6f)}, {0.75, e.color2}, {1, mezcla(e.color, Qt::white, 0.75f)}});
+        }
+        relleno = g;
     }
-    trazar(im, e.color, 0);
+    trazar(im, relleno, e.acabado == 3 ? e.color : e.colorContorno);
     return im;
 }
 
-QList<QRectF> piezasTexto(const EstiloTexto &e, QSizeF lienzo, PiezaTexto pieza)
+QList<PiezaSuelta> piezasTexto(const EstiloTexto &e, QSizeF lienzo, PiezaTexto pieza)
 {
-    return acomodar(e, lienzo).piezas[int(pieza)];
+    const Acomodo a = acomodar(e, lienzo);
+    const Suelto s = soltar(a, pieza);
+    QList<PiezaSuelta> r;
+    for (qsizetype i = 0; i < s.fuentes.size(); ++i) {
+        const QRectF c = a.trozos[int(pieza)][i].caja;
+        r.append({QRectF(c.x() / a.tamano.width(), c.y() / a.tamano.height(), c.width() / a.tamano.width(), c.height() / a.tamano.height()), s.fuentes[i]});
+    }
+    return r;
 }
 
 QImage pintarTexto(const EstiloTexto &e, QSizeF lienzo, double escala)
@@ -431,20 +491,22 @@ QSizeF tamanoNatural(const Proyecto &p, const Diapositiva &d, const Capa &c)
     return m ? QSizeF(m->tamano) : QSizeF();
 }
 
-Textura Almacen::texto(const EstiloTexto &e, QSizeF lienzo, double detalle)
+Textura Almacen::texto(const EstiloTexto &e, QSizeF lienzo, double detalle, std::optional<PiezaTexto> sueltas)
 {
-    const Acomodo a = acomodar(e, lienzo);
+    Acomodo a = acomodar(e, lienzo);
+    if (sueltas)
+        a = soltar(a, *sueltas).a;
     double escala = lienzo.height() / altoReferencia * detalle;
     escala = std::min(escala, 8192 / std::max(a.tamano.width(), a.tamano.height()));
-    const QString clave = QStringLiteral("texto@%1|%2|%3|%4|%5%6%7|%8|%9")
+    const QString clave = QStringLiteral("texto@%1|%2|%3|%4|%5%6%7|%8")
                               .arg(e.contenido, e.fuente, e.color.name(QColor::HexArgb))
                               .arg(e.tamano)
                               .arg(e.alineacion)
                               .arg(e.negrita)
                               .arg(e.cursiva)
-                              .arg(e.sombra)
                               .arg(escala, 0, 'f', 3)
-                          + QString::number(lienzo.width() / lienzo.height(), 'f', 4) + u'|' + e.icono;
+                          + QString::number(lienzo.width() / lienzo.height(), 'f', 4) + u'|' + e.icono
+                          + (e.corrido ? u'c' : u'-') + QStringLiteral("|%1|%2|%3|%4|%5|%6").arg(sueltas ? int(*sueltas) : -1).arg(e.acabado).arg(e.color2.name(QColor::HexArgb)).arg(e.contorno).arg(e.colorContorno.name(QColor::HexArgb)).arg(e.espaciado);
     {
         QMutexLocker l(&m_mutex);
         if (auto it = m_cache.find(clave); it != m_cache.end()) {

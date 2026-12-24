@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "miniaturas.h"
 #include "nucleo/plantillas.h"
+#include "nucleo/titulos.h"
 #include "render/exportador.h"
 
 #include <QCoreApplication>
@@ -54,6 +55,14 @@ void Miniaturas::fijar(const Proyecto &p, const QString &actual)
     QMutexLocker l(&m_mutex);
     m_proyecto = p;
     m_actual = actual;
+}
+
+void Miniaturas::fijarTexto(const Capa &capa, const QString &linea1, const QString &linea2)
+{
+    QMutexLocker l(&m_mutex);
+    m_capa = capa;
+    m_linea1 = linea1;
+    m_linea2 = linea2;
 }
 
 QQuickImageResponse *Miniaturas::requestImageResponse(const QString &id, const QSize &tamano)
@@ -114,11 +123,57 @@ QImage Miniaturas::dibujar(int cual, const Proyecto &p, qint64 t, QSize tamano)
     }
 }
 
+namespace {
+// La capa elegida, sola y centrada, con una de las animaciones de la galería.
+Diapositiva muestraDeTexto(Capa c, const QString &clase, int cual, QList<qint64> &momentos)
+{
+    const double alCuadro = 0.09; // la galería avanza a este paso, así que se ve a su velocidad real
+    Diapositiva d;
+    d.id = nuevoId();
+    d.duracion = desdeSegundos(alCuadro * Muestra::texto);
+    if (c.tipo != TipoCapa::Texto)
+        c = {};
+    c.tipo = TipoCapa::Texto;
+    QString t = c.texto.contenido.simplified();
+    if (t.isEmpty() && c.texto.icono.isEmpty())
+        t = QCoreApplication::translate("Titulos", "Tu título");
+    if (t.size() > 14) {
+        const qsizetype corte = t.lastIndexOf(u' ', 14);
+        t = t.left(corte > 3 ? corte : 14);
+    }
+    Capa k;
+    k.id = nuevoId();
+    k.tipo = TipoCapa::Texto;
+    k.texto = c.texto;
+    k.texto.contenido = t;
+    k.texto.anclado = false;
+    k.texto.tamano = c.texto.icono.isEmpty() ? std::min(0.34, 2.9 / double(t.size())) : 0.6;
+    AnimacionTexto &a = k.animaTexto;
+    a = c.animaTexto;
+    a.recorrido = Recorrido::Ninguno;
+    a.entra = a.sale = MovimientoTexto::Ninguno;
+    a.queda = Permanencia::Ninguna;
+    a.duraEntrada = a.duraSalida = desdeSegundos(1.35);
+    if (clase == u"texto-entra")
+        a.entra = MovimientoTexto(std::clamp(cual, 0, cuantosMovimientosTexto - 1));
+    else if (clase == u"texto-sale")
+        a.sale = MovimientoTexto(std::clamp(cual, 0, cuantosMovimientosTexto - 1));
+    else
+        a.queda = Permanencia(std::clamp(cual, 0, cuantasPermanencias - 1));
+    d.fondo = c.texto.color.lightnessF() < 0.35 && c.texto.caja.alpha() == 0 ? QColor("#E9DFD2") : QColor("#241420");
+    d.capas = {k};
+    for (int i = 0; i < Muestra::texto; ++i)
+        momentos.append(d.duracion * i / Muestra::texto);
+    return d;
+}
+} // namespace
+
 QImage Miniaturas::muestra(const QString &clase, const QString &id, int alto, const std::function<bool()> &seguir)
 {
     m_mutex.lock();
     Proyecto p = m_proyecto;
-    const QString actual = m_actual;
+    const QString actual = m_actual, linea1 = m_linea1, linea2 = m_linea2;
+    const Capa elegida = m_capa;
     m_mutex.unlock();
     p.audio.clear();
     p.marca = {};
@@ -139,6 +194,43 @@ QImage Miniaturas::muestra(const QString &clase, const QString &id, int alto, co
         const qint64 fin = p.diapositivas.size() > 1 ? p.inicio(p.diapositivas.size() - 1) + p.diapositivas.last().duracion / 2 : p.duracion();
         for (int i = 0; i < Muestra::plantilla; ++i)
             momentos.append(baseTiempo + (fin - baseTiempo) * i / Muestra::plantilla);
+    } else if (clase.startsWith(u"texto-")) {
+        p.lienzo = QSize(1920, 960);
+        p.diapositivas = {muestraDeTexto(elegida, clase, id.toInt(), momentos)};
+    } else if (clase == u"titulo" || clase == u"titulo-foto") {
+        const auto &todos = titulos();
+        const auto k = std::find_if(todos.begin(), todos.end(), [&](const TipoTitulo &x) { return id == QLatin1String(x.id); });
+        if (k == todos.end())
+            return {};
+        const auto ejemplo = [](const char *x) { return *x ? QCoreApplication::translate("Titulos", x) : QString(); };
+        const bool propio = !linea1.trimmed().isEmpty();
+        const QString uno = propio ? linea1 : ejemplo(k->linea1), dos = propio || !linea2.trimmed().isEmpty() ? linea2 : ejemplo(k->linea2);
+        Titulo r = armarTitulo(id, uno, dos, p.lienzo, 0, 6 * baseTiempo);
+        const bool pasa = r.capas[r.principal].animaTexto.recorrido != Recorrido::Ninguno;
+        const qint64 dura = pasa ? desdeSegundos(r.segundos) : 6 * baseTiempo;
+        if (pasa)
+            r = armarTitulo(id, uno, dos, p.lienzo, 0, dura);
+        Diapositiva d;
+        if (clase == u"titulo-foto" && !con.isEmpty()) {
+            const auto esta = std::find_if(con.cbegin(), con.cend(), [&](const Diapositiva &x) { return x.id == actual; });
+            const Diapositiva &foto = esta == con.cend() ? con.first() : *esta;
+            d.fondo = foto.fondo;
+            d.capas = {*principalDe(foto)};
+            d.duracion = foto.duracion;
+            d.cambiarDuracion(dura);
+            d.capas += r.velo;
+        } else {
+            d.capas = r.fondo;
+        }
+        d.id = nuevoId();
+        d.duracion = dura;
+        d.capas += r.capas;
+        p.diapositivas = {d};
+        // Los que cruzan la pantalla se ven completos; de los demás, cómo entran y cómo salen.
+        const int entran = 31;
+        for (int i = 0; i < Muestra::titulo; ++i)
+            momentos.append(pasa ? dura * i / Muestra::titulo
+                                 : i < entran ? desdeSegundos(3.1 * i / entran) : dura - desdeSegundos(1.5 * (Muestra::titulo - i) / (Muestra::titulo - entran)));
     } else {
         desde = std::min(desde, std::max<qsizetype>(0, con.size() - 2));
         p.diapositivas = con.mid(desde, 2);
