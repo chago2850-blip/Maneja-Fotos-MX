@@ -31,7 +31,9 @@ qt_add_qml_module(maneja-fotos-mx
         qml/DialogoExportar.qml
         qml/DialogoExportaciones.qml
         qml/DialogoImagenes.qml
+        qml/DialogoIconos.qml
         qml/DialogoSonidos.qml
+        qml/DialogoTemas.qml
         qml/Escenario.qml
         qml/Icono.qml
         qml/Interruptor.qml

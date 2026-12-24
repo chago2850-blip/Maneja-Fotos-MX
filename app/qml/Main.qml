@@ -53,6 +53,7 @@ ApplicationWindow {
     Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: "Ctrl+Shift+S"; onTriggered: ventana.guardarEn(guardarComo, "mfmx") }
     Action { id: aBuscar; text: qsTr("Buscar archivos perdidos…"); enabled: Editor.perdidos > 0; onTriggered: carpetaPerdidos.open() }
     Action { id: aArmar; text: qsTr("Armar el pase…"); enabled: Editor.cuenta > 0; onTriggered: armar.open() }
+    Action { id: aTemas; text: qsTr("Temas…"); onTriggered: temas.open() }
     Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0; onTriggered: exportar.open() }
     Action { id: aExportaciones; text: qsTr("Ver exportaciones"); enabled: Editor.exportaciones.length > 0; onTriggered: exportaciones.open() }
     Action { id: aImagenes; text: qsTr("Exportar imágenes…"); enabled: aExportar.enabled; onTriggered: imagenes.open() }
@@ -91,6 +92,7 @@ ApplicationWindow {
                     OpcionMenu { action: aGuardarComo }
                     OpcionMenu { action: aBuscar }
                     OpcionMenu { action: aArmar }
+                    OpcionMenu { action: aTemas }
                     OpcionMenu { action: aExportar }
                     OpcionMenu { action: aImagenes }
                     OpcionMenu { action: aRespaldo }
@@ -207,7 +209,7 @@ ApplicationWindow {
                     id: panel
                     width: hoja.width - 10
                     implicitHeight: [pCapa, pDiapositiva, pMusica][ventana.pestana].implicitHeight
-                    PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open() }
+                    PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open(); onPedirIcono: c => iconos.pedir(c) }
                     PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1; onPedirMarca: imagenMarca.open() }
                     PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: otra => { cancion.otraPista = otra; cancion.open() }; onPedirSonido: sonidos.open() }
                 }
@@ -303,6 +305,9 @@ ApplicationWindow {
     }
     DialogoArmar { id: armar }
     DialogoSonidos { id: sonidos }
+    DialogoIconos { id: iconos }
+    DialogoTemas { id: temas; onPedirPase: paseTema.open() }
+    FileDialog { id: paseTema; nameFilters: ventana.tiposProyecto; onAccepted: Editor.usarPaseComoTema(selectedFile) }
     DialogoExportar {
         id: exportar
         onElegido: (alto, calidad, rapido, av1) => {

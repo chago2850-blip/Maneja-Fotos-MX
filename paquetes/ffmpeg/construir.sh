@@ -128,6 +128,9 @@ cmake -S "$aqui/libraw" -B libraw-construido "${cmake_op[@]}" -DFUENTE="$fuente_
 cmake --build libraw-construido --target install
 cmake -S svt -B svt/construido "${cmake_op[@]}" "${svt_op[@]}"
 cmake --build svt/construido --target install
+# Al ligar estático, su -UEB_DLL llega también al enlazador de Windows, que no lo entiende.
+grep -v '^Cflags.private' "$destino/lib/pkgconfig/SvtAv1Enc.pc" > svt/limpio.pc
+cp svt/limpio.pc "$destino/lib/pkgconfig/SvtAv1Enc.pc"
 ( cd x264 && ./configure "${x264_op[@]}" && make -j"$nucleos" && make install )
 ( cd ffmpeg && { ./configure --pkg-config=pkg-config "${ff_op[@]}" || { tail -40 ffbuild/config.log; exit 1; }; } \
     && make -j"$nucleos" && make install )

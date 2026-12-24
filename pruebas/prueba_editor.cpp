@@ -248,6 +248,46 @@ private slots:
         QVERIFY(std::abs(ini.top()) < 1 && std::abs(ini.height() - lienzo.height()) < 1);
     }
 
+    void iconosTrayectoriaYTemas()
+    {
+        Editor e(nullptr);
+        e.importar({m_fotos[0], m_fotos[1]});
+        QVERIFY(esperarImportacion(e, 2));
+        e.elegirDiapositiva(0);
+        QVERIFY(!e.listaIconos().isEmpty());
+        e.agregarIcono("estrella");
+        QCOMPARE(e.capa()["icono"].toString(), QString("estrella"));
+        QVERIFY(e.trayectoria().isEmpty());
+        QVERIFY(!e.contorno(1).isEmpty());
+        e.aplicarMovimiento("arco");
+        QVERIFY(e.capa()["curva"].toBool());
+        QVERIFY(e.trayectoria().size() > 10);
+        e.cambiarCapa("icono", "corazon");
+        QCOMPARE(e.capa()["icono"].toString(), QString("corazon"));
+
+        QVERIFY(!e.guardarTema("  "));
+        QVERIFY(e.guardarTema("Mi tema"));
+        QString id;
+        for (const QVariant &t : e.temas())
+            if (t.toMap()["nombre"] == "Mi tema")
+                id = t.toMap()["id"].toString();
+        QVERIFY(!id.isEmpty());
+        Editor otro(nullptr);
+        otro.importar({m_fotos[1]});
+        QVERIFY(esperarImportacion(otro, 1));
+        otro.usarTema(id);
+        QCOMPARE(otro.cuenta(), 1);
+        QCOMPARE(otro.proyecto().diapositivas[0].capas.size(), 2);
+        QCOMPARE(otro.proyecto().diapositivas[0].capas[1].texto.icono, QString("corazon"));
+        QVERIFY(otro.proyecto().diapositivas[0].capas[1].trayectoriaCurva);
+        QCOMPARE(otro.proyecto().medios.size(), 1);
+        otro.deshacer();
+        QCOMPARE(otro.proyecto().diapositivas[0].capas.size(), 1);
+        otro.borrarTema(id);
+        for (const QVariant &t : otro.temas())
+            QVERIFY(t.toMap()["id"] != id);
+    }
+
     void filaDeExportaciones()
     {
         Editor e(nullptr);

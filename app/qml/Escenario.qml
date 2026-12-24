@@ -22,8 +22,13 @@ Rectangle {
         VistaPrevia { anchors.fill: parent }
 
         property var puntos: []
+        property var camino: []
         function esquina(i) { return Qt.point(puntos[i].x * width, puntos[i].y * height) }
-        function refrescar() { puntos = Editor.editando && !Editor.reproduciendo ? Editor.contorno(Editor.capaActual) : [] }
+        function refrescar() {
+            const si = Editor.editando && !Editor.reproduciendo
+            puntos = si ? Editor.contorno(Editor.capaActual) : []
+            camino = si ? Editor.trayectoria() : []
+        }
         Component.onCompleted: refrescar()
         Connections {
             target: Editor
@@ -76,6 +81,20 @@ Rectangle {
             onActiveScaleChanged: if (active && lienzo.base.escala) Editor.moverYEscalar(lienzo.base.x, lienzo.base.y, lienzo.base.escala * activeScale, lienzo.base.giro + activeRotation)
         }
 
+        // Por dónde pasa el centro de la capa.
+        Shape {
+            anchors.fill: parent
+            visible: lienzo.camino.length > 1
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: Tema.rosaClaro
+                strokeWidth: 2
+                strokeStyle: ShapePath.DashLine
+                dashPattern: [3, 3]
+                fillColor: "transparent"
+                PathPolyline { path: lienzo.camino.map(p => Qt.point(p.x * lienzo.width, p.y * lienzo.height)) }
+            }
+        }
         Shape {
             anchors.fill: parent
             visible: lienzo.puntos.length === 4

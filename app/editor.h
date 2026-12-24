@@ -39,6 +39,8 @@ class Editor : public QObject {
     Q_PROPERTY(QVariantMap capa READ capa NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap musica READ musica NOTIFY fichaCambio)
     Q_PROPERTY(QVariantList sonidos READ listaSonidos CONSTANT)
+    Q_PROPERTY(QVariantList iconos READ listaIconos CONSTANT)
+    Q_PROPERTY(QVariantList temas READ temas NOTIFY temasCambio)
     Q_PROPERTY(bool grabando READ grabando NOTIFY cambioGrabacion)
     Q_PROPERTY(double nivelVoz READ nivelVoz NOTIFY posicionCambio)
     Q_PROPERTY(bool buscandoRitmo READ buscandoRitmo NOTIFY cambioRitmo)
@@ -99,6 +101,8 @@ public:
     QVariantList listaEstilosPase() const;
     QVariantMap musica() const; // la pista elegida
     QVariantList listaSonidos() const;
+    QVariantList listaIconos() const;
+    QVariantList temas() const { return m_temas; }
     bool grabando() const { return m_grabador.activo(); }
     double nivelVoz() const { return m_grabador.nivel(); }
     bool buscandoRitmo() const { return m_buscandoRitmo; }
@@ -167,6 +171,12 @@ public:
     Q_INVOKABLE void aplicarATodas(const QString &campo);
 
     Q_INVOKABLE void agregarTexto(const QString &contenido);
+    Q_INVOKABLE void agregarIcono(const QString &icono);
+    // Guarda el diseño de este pase para usarlo en otros.
+    Q_INVOKABLE bool guardarTema(const QString &nombre);
+    Q_INVOKABLE void usarTema(const QString &id);
+    Q_INVOKABLE void usarPaseComoTema(const QUrl &archivo);
+    Q_INVOKABLE void borrarTema(const QString &id);
     Q_INVOKABLE void agregarColor();
     Q_INVOKABLE void agregarAjuste();
     Q_INVOKABLE void copiarCapaATodas();
@@ -216,11 +226,14 @@ public:
 
     // Esquinas de una capa en fracciones del lienzo, para los controles en pantalla.
     Q_INVOKABLE QVariantList contorno(int capa) const;
+    // Por dónde pasa el centro de la capa, en fracciones del lienzo. Vacío si no se desplaza.
+    Q_INVOKABLE QVariantList trayectoria() const;
     Q_INVOKABLE int capaEn(double x, double y) const;
     Q_INVOKABLE static QString reloj(double segundos);
 
 signals:
     void archivoCambio();
+    void temasCambio();
     void proyectoCambio();
     void seleccionCambio();
     void fichaCambio();
@@ -300,6 +313,8 @@ private:
     double m_avance = 0;
     QTimer m_autoguardado;
     QString m_carpetaAuto;
+    void leerTemas();
+    QVariantList m_temas;
     bool m_hayRecuperacion = false;
     bool m_buscandoRitmo = false;
 };

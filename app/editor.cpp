@@ -5,6 +5,7 @@
 #include "medios/sonidos.h"
 #include "nucleo/archivo.h"
 #include "render/compositor.h"
+#include "render/iconos.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -29,6 +30,7 @@ Editor::Editor(QObject *padre) : QObject(padre), m_miniaturas(new Miniaturas)
     laInstancia = this;
     m_carpetaAuto = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(m_carpetaAuto);
+    leerTemas();
     m_p = Proyecto::nuevo();
     m_autoguardado.setSingleShot(true);
     m_autoguardado.setInterval(4000);
@@ -103,7 +105,8 @@ QVariantList Editor::listaMovimientos()
     auto m = [](const char *id, const QString &nombre) { return QVariantMap{{"id", QLatin1String(id)}, {"nombre", nombre}}; };
     return {m("quieto", tr("Quieto")),        m("acercar", tr("Acercar")),         m("alejar", tr("Alejar")),
             m("izquierda", tr("A la izquierda")), m("derecha", tr("A la derecha")), m("arriba", tr("Hacia arriba")),
-            m("abajo", tr("Hacia abajo")),    m("recorrer", tr("Recorrer panorámica")), m("balanceo", tr("Balanceo")),       m("aparecer", tr("Aparecer"))};
+            m("abajo", tr("Hacia abajo")),    m("recorrer", tr("Recorrer panorámica")), m("arco", tr("En arco")),
+            m("balanceo", tr("Balanceo")),    m("aparecer", tr("Aparecer"))};
 }
 
 QStringList Editor::fuentes()
@@ -204,7 +207,7 @@ void Editor::refrescar()
         for (const Capa &k : m_p.diapositivas[m_actual].capas) {
             const char *tipos[] = {"imagen", "video", "texto", "color", "grupo", "ajuste"};
             const Diapositiva &esta = m_p.diapositivas[m_actual];
-            filas.append({k.id, {{"nombre", nombreDe(k)}, {"tipo", QLatin1String(tipos[int(k.tipo)])}, {"visible", k.visible},
+            filas.append({k.id, {{"nombre", nombreDe(k)}, {"tipo", QLatin1String(k.texto.icono.isEmpty() ? tipos[int(k.tipo)] : "icono")}, {"visible", k.visible},
                                  {"nivel", int(esta.grupos(k).size())},
                                  {"mascara", esta.esMascara(k)},
                                  {"falta", m_idsPerdidos.contains(k.medio)}}});
@@ -1003,8 +1006,10 @@ QVariantMap Editor::capa() const
             {"color1", k->relleno.color1},
             {"color2", k->relleno.color2},
             {"angulo", k->relleno.angulo},
-            {"x", v(k->x)},
-            {"y", v(k->y)},
+            {"x", k->posicion(m_instante).x()},
+            {"y", k->posicion(m_instante).y()},
+            {"curva", k->trayectoriaCurva},
+            {"icono", k->texto.icono},
             {"escala", v(k->escala)},
             {"giro", v(k->giro)},
             {"opacidad", v(k->opacidad)},
@@ -1048,6 +1053,8 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     const double n = valor.toDouble();
     if (campo == u"x") poner(k->x, n);
     else if (campo == u"y") poner(k->y, n);
+    else if (campo == u"curva") k->trayectoriaCurva = valor.toBool();
+    else if (campo == u"icono") k->texto.icono = valor.toString();
     else if (campo == u"escala") poner(k->escala, std::max(0.01, n));
     else if (campo == u"giro") poner(k->giro, n);
     else if (campo == u"opacidad") poner(k->opacidad, std::clamp(n, 0.0, 1.0));
@@ -1170,6 +1177,116 @@ void Editor::agregarTexto(const QString &contenido)
     cambiado();
 }
 
+void Editor::agregarIcono(const QString &icono)
+{
+    agregarTexto({});
+    Capa &k = *c();
+    k.texto.icono = icono;
+    k.texto.tamano = 0.3;
+    cambiado();
+}
+
+QVariantList Editor::listaIconos() const
+{
+    QVariantList r;
+    for (const Icono &i : iconos())
+        r.append(QVariantMap{{"id", i.id}, {"nombre", QCoreApplication::translate("mf::Iconos", i.nombre)},
+                             {"trazo", svgDeCamino(caminoIcono(QLatin1String(i.id)))}});
+    return r;
+}
+
+// ---------------------------------------------------------------- Temas
+//
+// Cada tema es una carpeta con un pase sin fotos y copias de los adornos y la música que usa.
+
+void Editor::leerTemas()
+{
+    m_temas.clear();
+    const QDir carpeta(m_carpetaAuto + QStringLiteral("/temas"));
+    for (const QString &id : carpeta.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+        if (const auto t = abrirProyecto(carpeta.filePath(id + QStringLiteral("/tema.mfmx")), nullptr))
+            m_temas.append(QVariantMap{{"id", id}, {"nombre", t->extra["nombreTema"].toString()}});
+    std::sort(m_temas.begin(), m_temas.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap()["nombre"].toString().localeAwareCompare(b.toMap()["nombre"].toString()) < 0;
+    });
+    emit temasCambio();
+}
+
+bool Editor::guardarTema(const QString &nombre)
+{
+    if (!cuenta() || nombre.trimmed().isEmpty())
+        return false;
+    Proyecto t = comoTema(m_p);
+    t.extra["nombreTema"] = nombre.trimmed();
+    const QString carpeta = m_carpetaAuto + QStringLiteral("/temas/") + nuevoId();
+    QString error;
+    bool bien = QDir().mkpath(carpeta + QStringLiteral("/medios"));
+    for (qsizetype i = 0; bien && i < t.medios.size(); ++i) {
+        Medio &m = t.medios[i];
+        const QString copia = carpeta + QStringLiteral("/medios/%1-%2").arg(i + 1).arg(QFileInfo(m.ruta).fileName());
+        bien = QFile::copy(m.ruta, copia);
+        if (!bien)
+            error = tr("No se pudo copiar %1 al tema.").arg(QFileInfo(m.ruta).fileName());
+        m.ruta = copia;
+    }
+    bien = bien && guardarProyecto(t, carpeta + QStringLiteral("/tema.mfmx"), &error);
+    if (!bien) {
+        QDir(carpeta).removeRecursively();
+        emit aviso(error.isEmpty() ? tr("No se pudo guardar el tema.") : error, true);
+        return false;
+    }
+    leerTemas();
+    emit aviso(tr("El tema «%1» ya está en tu lista.").arg(nombre.trimmed()), false);
+    return true;
+}
+
+void Editor::usarTema(const QString &id)
+{
+    for (const QVariant &t : std::as_const(m_temas))
+        if (t.toMap()["id"] == id)
+            usarPaseComoTema(QUrl::fromLocalFile(m_carpetaAuto + QStringLiteral("/temas/") + id + QStringLiteral("/tema.mfmx")));
+}
+
+void Editor::usarPaseComoTema(const QUrl &archivo)
+{
+    if (!cuenta())
+        return;
+    const QString ruta = rutaDe(archivo);
+    if (esRespaldo(ruta)) {
+        emit aviso(tr("Abre primero ese respaldo y guárdalo como tema."), true);
+        return;
+    }
+    QString error;
+    const auto t = abrirProyecto(ruta, &error);
+    if (!t) {
+        emit aviso(error, true);
+        return;
+    }
+    pausar();
+    tocar();
+    m_p = vestir(m_p, *t);
+    m_actual = 0;
+    m_capa = -1;
+    m_instante = 0;
+    m_posicion = 0;
+    cambiado();
+}
+
+void Editor::borrarTema(const QString &id)
+{
+    for (const QVariant &t : std::as_const(m_temas)) {
+        if (t.toMap()["id"] != id)
+            continue;
+        QDir carpeta(m_carpetaAuto + QStringLiteral("/temas/") + id);
+        carpeta.remove(QStringLiteral("tema.mfmx"));
+        // Los pases vestidos con este tema siguen usando sus adornos y su música: esos archivos se quedan.
+        carpeta.rmdir(QStringLiteral("medios"));
+        QDir().rmdir(carpeta.path());
+        break;
+    }
+    leerTemas();
+}
+
 void Editor::agregarColor()
 {
     if (!d())
@@ -1269,6 +1386,12 @@ QVariantList Editor::mascarasPosibles() const
 
 QString Editor::nombreDe(const Capa &k) const
 {
+    if (k.tipo == TipoCapa::Texto && !k.texto.icono.isEmpty()) {
+        for (const Icono &i : iconos())
+            if (k.texto.icono == QLatin1String(i.id))
+                return QCoreApplication::translate("mf::Iconos", i.nombre);
+        return tr("Icono");
+    }
     if (k.tipo == TipoCapa::Texto)
         return k.texto.contenido.simplified();
     const Medio *m = m_p.medio(k.medio);
@@ -1322,6 +1445,7 @@ void Editor::mover(Capa &k, const QString &tipo, qint64 dura)
     const double e = k.escala.inicial(), x = k.x.inicial(), y = k.y.inicial(), g = k.giro.inicial();
     for (Animable *a : {&k.x, &k.y, &k.escala, &k.giro, &k.opacidad})
         a->fijar(a->inicial());
+    k.trayectoriaCurva = false;
     k.opacidad.fijar(std::max(k.opacidad.inicial(), tipo == u"aparecer" ? 1.0 : 0.0));
     if (k.opacidad.inicial() <= 0)
         k.opacidad.fijar(1);
@@ -1343,6 +1467,11 @@ void Editor::mover(Capa &k, const QString &tipo, qint64 dura)
     } else if (tipo == u"balanceo") {
         k.escala.fijar(k.tipo == TipoCapa::Texto ? e : std::max(e, 1.14));
         k.giro.animar(g - 2, g + 2, dura);
+    } else if (tipo == u"arco") {
+        k.escala.fijar(amplia);
+        k.trayectoriaCurva = true;
+        k.x = Animable(QList<Clave>{{0, x - paso, Curva::Lineal}, {dura / 2, x, Curva::Lineal}, {dura, x + paso}});
+        k.y = Animable(QList<Clave>{{0, y + paso / 2, Curva::Lineal}, {dura / 2, y - paso / 2, Curva::Lineal}, {dura, y + paso / 2}});
     } else if (tipo == u"aparecer") {
         const qint64 cuarto = std::min(dura / 3, baseTiempo);
         k.opacidad = Animable(QList<Clave>{{0, 0}, {cuarto, 1}, {dura, 1}});
@@ -1406,6 +1535,24 @@ void Editor::darEstiloFoto(int estilo, bool todas)
     if (const Capa *foto = fotoDe(*d()))
         m_capa = int(foto - d()->capas.constData());
     cambiado();
+}
+
+QVariantList Editor::trayectoria() const
+{
+    const Capa *k = c();
+    if (!k || !m_editando || !(k->x.animado() || k->y.animado()))
+        return {};
+    const Diapositiva &x = m_p.diapositivas[m_actual];
+    const QSizeF n = natural(*k);
+    if (n.isEmpty())
+        return {};
+    QVariantList r;
+    constexpr int pasos = 80;
+    for (int i = 0; i <= pasos; ++i) {
+        const QPointF q = transformar(x, *k, x.duracion * i / pasos, n, m_p.lienzo).map(QPointF(0.5, 0.5));
+        r.append(QPointF(q.x() / m_p.lienzo.width(), q.y() / m_p.lienzo.height()));
+    }
+    return r;
 }
 
 QVariantList Editor::contorno(int i) const

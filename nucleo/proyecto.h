@@ -39,7 +39,8 @@ public:
     Animable(double v = 0) : m_claves{{0, v}} {}
     explicit Animable(QList<Clave> claves);
 
-    double en(qint64 t) const;
+    // Con `curva`, pasa por las claves doblando con suavidad, sin esquinas.
+    double en(qint64 t, bool curva = false) const;
     double maximo() const;
     bool animado() const { return m_claves.size() > 1; }
     const QList<Clave> &claves() const { return m_claves; }
@@ -84,6 +85,7 @@ enum class Encaje { Cubrir, Contener };
 
 struct EstiloTexto {
     QString contenido;
+    QString icono; // si no está vacío, se dibuja este icono en vez del texto
     QString fuente = QStringLiteral("Bricolage Grotesque");
     double tamano = 0.1; // fracción de la altura del lienzo
     QColor color = Qt::white;
@@ -180,6 +182,8 @@ struct Capa {
     Encaje encaje = Encaje::Cubrir;
     // Posición del centro respecto al centro del lienzo, en fracciones de su ancho y alto.
     Animable x, y;
+    bool trayectoriaCurva = false; // entre claves de posición va en curva y no en línea recta
+    QPointF posicion(qint64 t) const { return {x.en(t, trayectoriaCurva), y.en(t, trayectoriaCurva)}; }
     Animable escala = 1.0;
     Animable giro; // grados, en el sentido de las manecillas del reloj
     Animable opacidad = 1.0;
@@ -352,6 +356,12 @@ constexpr int cuantosEstilosFoto = 6;
 Capa *fotoDe(Diapositiva &d);
 // Falso si la diapositiva no tiene foto.
 bool darEstilo(Diapositiva &d, EstiloFoto e);
+
+// El diseño de un pase, sin las fotos y los videos de la persona: queda una seña donde va cada uno.
+Proyecto comoTema(const Proyecto &p);
+// Viste el pase con el diseño de otro. Conserva sus fotos, sus videos y las capas que agregó la persona;
+// repite las diapositivas con foto del tema y agrega sus portadas y cierres.
+Proyecto vestir(const Proyecto &p, const Proyecto &tema);
 
 // Geometría compartida por la vista previa, la exportación, las miniaturas y los controles en pantalla.
 // Lleva el cuadrado unitario (0..1, origen arriba a la izquierda) a píxeles del lienzo.

@@ -6,9 +6,11 @@ import QtQuick.Layouts
 ColumnLayout {
     id: raiz
     signal pedirCapa()
+    signal pedirIcono(bool cambiar)
     readonly property var capa: Editor.capa
     readonly property bool hay: capa.tipo !== undefined
     readonly property bool esTexto: capa.tipo === 2
+    readonly property bool esIcono: esTexto && !!capa.icono
     readonly property bool esVideo: capa.tipo === 1
     readonly property bool esColor: capa.tipo === 3
     readonly property bool esGrupo: capa.tipo === 4
@@ -32,6 +34,7 @@ ColumnLayout {
             Layout.fillWidth: true
             onClicked: Editor.agregarTexto(qsTr("Escribe aquí"))
         }
+        Boton { icono: "icono"; ayuda: qsTr("Agregar un icono"); onClicked: raiz.pedirIcono(false) }
         Boton { icono: "color"; ayuda: qsTr("Agregar color o degradado"); onClicked: Editor.agregarColor() }
         Boton { icono: "ajuste"; ayuda: qsTr("Agregar un ajuste a todo lo que está detrás"); enabled: Editor.cuenta > 0; onClicked: Editor.agregarAjuste() }
         Boton { icono: "grupo"; ayuda: qsTr("Meter la capa elegida en un grupo"); enabled: raiz.hay; onClicked: Editor.agruparCapa() }
@@ -111,7 +114,9 @@ ColumnLayout {
         visible: raiz.esTexto
         Layout.fillWidth: true
         spacing: 8
+        Boton { visible: raiz.esIcono; text: qsTr("Cambiar icono"); Layout.fillWidth: true; onClicked: raiz.pedirIcono(true) }
         ScrollView {
+            visible: !raiz.esIcono
             Layout.fillWidth: true
             Layout.preferredHeight: Tema.tactil ? 88 : 72
             TextArea {
@@ -131,6 +136,7 @@ ColumnLayout {
             }
         }
         Plegable {
+            visible: !raiz.esIcono
             titulo: qsTr("Datos automáticos")
             usado: (raiz.capa.texto ?? "").includes("{")
             Rotulo {
@@ -156,6 +162,7 @@ ColumnLayout {
             }
         }
         Selector {
+            visible: !raiz.esIcono
             model: Editor.fuentes
             currentIndex: Editor.fuentes.indexOf(raiz.capa.fuente)
             onActivated: i => Editor.cambiarCapa("fuente", Editor.fuentes[i])
@@ -169,6 +176,7 @@ ColumnLayout {
             }
         }
         RowLayout {
+            visible: !raiz.esIcono
             spacing: 4
             Boton { text: "N"; ayuda: qsTr("Negrita"); checked: raiz.capa.negrita ?? false; onClicked: Editor.cambiarCapa("negrita", !raiz.capa.negrita) }
             Boton { text: "C"; ayuda: qsTr("Cursiva"); checked: raiz.capa.cursiva ?? false; onClicked: Editor.cambiarCapa("cursiva", !raiz.capa.cursiva) }
@@ -190,14 +198,14 @@ ColumnLayout {
             onCambio: c => Editor.cambiarCapa("color", c)
         }
         Deslizador {
-            nombre: qsTr("Tamaño de letra")
+            nombre: raiz.esIcono ? qsTr("Tamaño del icono") : qsTr("Tamaño de letra")
             valor: raiz.capa.tamano ?? 0.1
-            de: 0.02; a: 0.5; factor: 100; decimales: 1; unidad: "%"
+            de: 0.02; a: raiz.esIcono ? 1 : 0.5; factor: 100; decimales: 1; unidad: "%"
             onCambio: v => Editor.cambiarCapa("tamano", v)
         }
         Interruptor { text: qsTr("Sombra"); valor: raiz.capa.sombra ?? false; onCambio: v => Editor.cambiarCapa("sombra", v) }
         Plegable {
-            titulo: qsTr("Entrada y salida del título")
+            titulo: raiz.esIcono ? qsTr("Entrada y salida del icono") : qsTr("Entrada y salida del título")
             usado: (raiz.capa.textoEntra ?? 0) > 0 || (raiz.capa.textoSale ?? 0) > 0
             Rotulo { text: qsTr("Cómo entra") }
             Selector { model: Editor.movimientosTexto; currentIndex: raiz.capa.textoEntra ?? 0; Accessible.name: qsTr("Cómo entra"); onActivated: i => Editor.cambiarCapa("textoEntra", i) }
@@ -206,7 +214,7 @@ ColumnLayout {
             Selector { model: Editor.movimientosTexto; currentIndex: raiz.capa.textoSale ?? 0; Accessible.name: qsTr("Cómo sale"); onActivated: i => Editor.cambiarCapa("textoSale", i) }
             Deslizador { visible: (raiz.capa.textoSale ?? 0) > 0; nombre: qsTr("Duración"); valor: raiz.capa.textoDuraSalida ?? 1; de: 0.1; a: 10; decimales: 1; unidad: "s"; neutro: 1; onCambio: v => Editor.cambiarCapa("textoDuraSalida", v) }
             RowLayout {
-                visible: (raiz.capa.textoEntra ?? 0) > 0 || (raiz.capa.textoSale ?? 0) > 0
+                visible: !raiz.esIcono && ((raiz.capa.textoEntra ?? 0) > 0 || (raiz.capa.textoSale ?? 0) > 0)
                 Layout.fillWidth: true
                 spacing: 4
                 Repeater {
@@ -285,6 +293,12 @@ ColumnLayout {
         onCambio: v => Editor.cambiarCapa("animada", v)
     }
     Claves { visible: raiz.hay && raiz.capa.animada }
+    Interruptor {
+        visible: raiz.hay && raiz.capa.animada && (raiz.capa.claves ?? []).length > 2
+        text: qsTr("Trayectoria curva")
+        valor: raiz.capa.curva ?? false
+        onCambio: v => Editor.cambiarCapa("curva", v)
+    }
 
     // ---------------------------------------------------------- Posición
     ColumnLayout {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "almacen.h"
+#include "iconos.h"
 #include "medios/ff.h"
 
 #include <QColorSpace>
@@ -255,6 +256,18 @@ Acomodo acomodar(const EstiloTexto &e, QSizeF lienzo)
     f.setHintingPreference(QFont::PreferNoHinting);
     f.setStyleStrategy(QFont::NoSubpixelAntialias);
 
+    if (!e.icono.isEmpty()) {
+        Acomodo r;
+        const double lado = e.tamano * altoReferencia;
+        r.margen = lado * 0.08;
+        r.tamano = QSizeF(lado + 2 * r.margen, lado + 2 * r.margen);
+        r.letras = (QTransform::fromScale(lado / 24, lado / 24) * QTransform::fromTranslate(r.margen, r.margen)).map(caminoIcono(e.icono));
+        r.letras.setFillRule(Qt::OddEvenFill);
+        for (auto &p : r.piezas)
+            p = {QRectF(0, 0, 1, 1)};
+        return r;
+    }
+
     QTextOption op;
     op.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     Acomodo r;
@@ -411,7 +424,7 @@ Textura Almacen::texto(const EstiloTexto &e, QSizeF lienzo, double detalle)
                               .arg(e.cursiva)
                               .arg(e.sombra)
                               .arg(escala, 0, 'f', 3)
-                          + QString::number(lienzo.width() / lienzo.height(), 'f', 4);
+                          + QString::number(lienzo.width() / lienzo.height(), 'f', 4) + u'|' + e.icono;
     {
         QMutexLocker l(&m_mutex);
         if (auto it = m_cache.find(clave); it != m_cache.end()) {

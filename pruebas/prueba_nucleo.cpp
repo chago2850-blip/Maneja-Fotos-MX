@@ -2,6 +2,8 @@
 #include "medios/lectores.h"
 #include "nucleo/archivo.h"
 #include "nucleo/zip.h"
+#include "render/almacen.h"
+#include "render/iconos.h"
 
 #include <QJsonArray>
 #include <QtTest>
@@ -120,6 +122,95 @@ private slots:
         QVERIFY2(std::min({blanco.red(), blanco.green(), blanco.blue()}) > 230, qPrintable(blanco.name()));
         QCOMPARE(leerRaw(ruta, 80).size(), QSize(80, 60));
         QCOMPARE(leerRaw(QStringLiteral(DATOS "/no-existe.dng")).isNull(), true);
+    }
+
+    void trayectoriaCurva()
+    {
+        const Animable a(QList<Clave>{{0, 0, Curva::Lineal}, {100, 1, Curva::Lineal}, {200, 0, Curva::Lineal}});
+        for (qint64 t : {0, 100, 200})
+            QCOMPARE(a.en(t, true), a.en(t));
+        QCOMPARE(a.en(50), 0.5);
+        QVERIFY(a.en(50, true) > 0.55); // se comba hacia afuera de la recta
+        QVERIFY(std::abs(a.en(99, true) - a.en(101, true)) < 1e-9 && a.en(99, true) > 0.999); // sin esquina en la punta
+        // Con dos claves, la curva es la misma recta.
+        const Animable b(QList<Clave>{{0, 0, Curva::Lineal}, {100, 1}});
+        QVERIFY(std::abs(b.en(50, true) - 0.5) < 1e-9);
+    }
+
+    void losIconosSeDibujan()
+    {
+        QSet<QString> vistos;
+        for (const Icono &i : iconos()) {
+            const QString id = QLatin1String(i.id);
+            QVERIFY(!vistos.contains(id));
+            vistos.insert(id);
+            const QPainterPath c = caminoIcono(id);
+            QVERIFY2(!c.isEmpty() && QRectF(0, 0, 24, 24.1).contains(c.boundingRect()), i.id);
+            QVERIFY(svgDeCamino(c).startsWith(u'M'));
+        }
+        QVERIFY(caminoIcono("no-existe").isEmpty());
+        EstiloTexto e;
+        e.icono = "corazon";
+        e.tamano = 0.5;
+        e.color = Qt::red;
+        e.sombra = false;
+        const QImage im = pintarTexto(e, {1920, 1080}, 0.5);
+        QCOMPARE(im.pixelColor(im.width() / 2, im.height() / 2), QColor(Qt::red));
+        QCOMPARE(im.pixelColor(2, im.height() - 3).alpha(), 0);
+    }
+
+    void vestirConUnTema()
+    {
+        auto medio = [](const char *id) { Medio m; m.id = id; m.ruta = QStringLiteral("/") + id; m.huella = id; m.tamano = {100, 100}; return m; };
+        auto capaDe = [](const char *id, const char *m, TipoCapa tipo) { Capa c; c.id = id; c.medio = m; c.tipo = tipo; return c; };
+        auto con = [](const char *id, QList<Capa> capas) { Diapositiva d; d.id = id; d.capas = std::move(capas); return d; };
+
+        Proyecto t;
+        t.medios = {medio("suya"), medio("marco")};
+        Capa titulo = capaDe("ti", "", TipoCapa::Texto);
+        titulo.texto.contenido = "Portada";
+        Capa principal = capaDe("p", "suya", TipoCapa::Imagen);
+        principal.escala.animar(1, 2, 3 * baseTiempo);
+        Capa marco = capaDe("m", "marco", TipoCapa::Imagen);
+        marco.mascara = "p";
+        t.diapositivas = {con("portada", {titulo}), con("foto", {principal, marco}), con("cierre", {titulo})};
+        t.diapositivas[1].duracion = 3 * baseTiempo;
+        t.diapositivas[1].transicion.tipo = "circulo";
+
+        const Proyecto guardado = comoTema(t);
+        QCOMPARE(guardado.medios.size(), 1); // la foto de la persona no viaja con el tema
+        QCOMPARE(guardado.medios[0].id, QString("marco"));
+
+        Proyecto p;
+        p.medios = {medio("a"), medio("b")};
+        Capa nota = capaDe("n", "", TipoCapa::Texto);
+        nota.texto.contenido = "Mi nota";
+        p.diapositivas = {con("1", {capaDe("c1", "a", TipoCapa::Imagen), nota}), con("2", {capaDe("c2", "b", TipoCapa::Video)})};
+        p.diapositivas[1].duracion = 9 * baseTiempo;
+        for (const Proyecto &tema : {t, guardado}) {
+            Proyecto r = vestir(p, tema);
+            for (int vez = 0; vez < 2; ++vez) { // ponerlo otra vez no repite portadas ni adornos
+                QCOMPARE(r.diapositivas.size(), 4);
+                QCOMPARE(r.medios.size(), 3);
+                const Diapositiva &u = r.diapositivas[1], &v = r.diapositivas[2];
+                QCOMPARE(u.id, QString("1"));
+                QCOMPARE(u.capas.size(), 3);
+                QCOMPARE(u.capas[0].id, QString("c1"));
+                QCOMPARE(u.capas[0].medio, QString("a"));
+                QCOMPARE(u.capas[0].escala.final(), 2.0);
+                QCOMPARE(u.capas[1].mascara, QString("c1"));
+                QCOMPARE(r.medio(u.capas[1].medio)->huella, QString("marco"));
+                QCOMPARE(u.capas[2].texto.contenido, QString("Mi nota"));
+                QCOMPARE(u.duracion, 3 * baseTiempo);
+                QCOMPARE(u.transicion.tipo, QString("circulo"));
+                QCOMPARE(v.capas[0].tipo, TipoCapa::Video);
+                QCOMPARE(v.duracion, 9 * baseTiempo);
+                QCOMPARE(v.capas[0].escala.en(9 * baseTiempo), 2.0);
+                const auto leido = Proyecto::deJson(r.aJson(), {}, nullptr);
+                QVERIFY(leido);
+                r = vestir(*leido, tema);
+            }
+        }
     }
 
     void textosAutomaticos()

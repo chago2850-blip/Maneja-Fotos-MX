@@ -260,7 +260,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
     const bool ajuste = c.tipo == TipoCapa::Ajuste;
     if (c.tipo == TipoCapa::Texto) {
         estilo.contenido = textoResuelto(p, d, c.texto.contenido);
-        if (estilo.contenido.trimmed().isEmpty())
+        if (estilo.icono.isEmpty() && estilo.contenido.trimmed().isEmpty())
             return {};
         natural = Almacen::medirTexto(estilo, lienzo);
         tex = m_almacen->texto(estilo, lienzo, std::clamp(d.escalaMaxima(c), 0.1, 8.0));
