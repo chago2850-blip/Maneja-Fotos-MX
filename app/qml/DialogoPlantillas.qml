@@ -8,7 +8,7 @@ Galeria {
     id: raiz
     signal pedirPase()
     property bool mias
-    titulo: qsTr("Plantillas")
+    titulo: baja ? "" : qsTr("Plantillas")
     clase: "plantilla"
     opciones: mias ? [] : Editor.plantillas
     cuadros: 42
@@ -29,6 +29,7 @@ Galeria {
 
     cabecera: [
         Rotulo {
+            visible: !raiz.baja
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: qsTr("Una plantilla viste todo tu pase: fondos, marcos, títulos, movimiento y transiciones. Tus fotos y su orden no cambian, y siempre puedes deshacer.")

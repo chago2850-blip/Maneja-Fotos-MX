@@ -20,6 +20,7 @@ Popup {
         Text {
             Layout.fillWidth: true
             text: raiz.titulo
+            visible: text
             color: Tema.crema
             wrapMode: Text.Wrap
             font.family: Tema.titulos

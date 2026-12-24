@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Galeria {
     id: raiz
     readonly property var ficha: Editor.diapositiva
-    titulo: qsTr("Transiciones")
+    titulo: baja ? "" : qsTr("Transiciones")
     clase: "transicion"
     opciones: Editor.transiciones.filter(t => t.id !== "corte")
     cuadros: 24

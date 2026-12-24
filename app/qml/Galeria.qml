@@ -13,6 +13,7 @@ Cuadro {
     property alias cabecera: arriba.data
     property int anchoCelda: 200
     property int altoPie: 30
+    readonly property bool baja: height < 480 // en un teléfono acostado las muestras necesitan todo el alto
     signal elegir(string id)
     width: Math.min(920, parent.width - (Tema.tactil ? 16 : 48))
     height: Math.min(760, parent.height - (Tema.tactil ? 16 : 48))
@@ -25,13 +26,13 @@ Cuadro {
         property int reloj
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.minimumHeight: 120
+        Layout.minimumHeight: 90
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
-        readonly property int columnas: Math.max(2, Math.floor((width - 10) / raiz.anchoCelda))
+        readonly property int columnas: Math.max(2, Math.floor((width - 10) / (raiz.baja ? 120 : raiz.anchoCelda)))
         cellWidth: Math.floor((width - 10) / columnas)
-        cellHeight: Math.round((cellWidth - 8) / Math.max(Editor.lienzo.width / Editor.lienzo.height, 1.2)) + raiz.altoPie + 8
+        cellHeight: Math.round((cellWidth - 8) / Math.max(Editor.lienzo.width / Editor.lienzo.height, 1.2)) + (raiz.baja ? 30 : raiz.altoPie) + 8
         model: raiz.visible ? raiz.opciones : []
         delegate: Item {
             id: celda
@@ -46,7 +47,7 @@ Cuadro {
                 cuadros: raiz.cuadros
                 reloj: rejilla.reloj
                 text: celda.modelData.nombre
-                nota: celda.modelData.nota ?? ""
+                nota: raiz.baja ? "" : celda.modelData.nota ?? ""
                 checked: raiz.elegida === cual
                 onClicked: raiz.elegir(cual)
             }
