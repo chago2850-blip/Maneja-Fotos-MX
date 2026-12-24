@@ -14,6 +14,9 @@ constexpr int muestreo = 48000; // estéreo, flotante, en toda la app
 // Averigua tipo, tamaño y duración de un archivo. Devuelve vacío si no se puede usar.
 std::optional<Medio> analizarMedio(const QString &ruta, QString *error);
 
+// Cuándo se tomó: lo que anotó la cámara o, si no hay nada, la fecha del archivo.
+QDateTime fechaDe(const QString &ruta);
+
 // Fotos HEIC de los teléfonos, que Qt no abre en todos los sistemas. Vacía si no se puede leer.
 bool esHeif(const QString &ruta);
 QImage leerHeif(const QString &ruta, QString *error = nullptr);

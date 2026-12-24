@@ -7,6 +7,7 @@ ColumnLayout {
     id: raiz
     // `otra` agrega una pista; si no, se cambia la canción de la pista elegida.
     signal pedirMusica(bool otra)
+    signal pedirSonido()
     readonly property var pista: Editor.musica
     readonly property bool hay: Editor.pistas.length > 0
     readonly property var puntos: pista.puntos ?? []
@@ -53,6 +54,42 @@ ColumnLayout {
         text: raiz.hay ? qsTr("Agregar otra pista") : qsTr("Elegir canción")
         Layout.fillWidth: true
         onClicked: raiz.pedirMusica(true)
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        Boton {
+            icono: "sonido"
+            text: qsTr("Efectos")
+            Layout.fillWidth: true
+            enabled: Editor.cuenta > 0
+            onClicked: raiz.pedirSonido()
+        }
+        Boton {
+            icono: Editor.grabando ? "pausa" : "microfono"
+            text: Editor.grabando ? qsTr("Terminar") : qsTr("Grabar voz")
+            Layout.fillWidth: true
+            enabled: Editor.cuenta > 0
+            checked: Editor.grabando
+            onClicked: Editor.grabando ? Editor.pausar() : Editor.grabarVoz()
+        }
+    }
+    ColumnLayout {
+        visible: Editor.grabando
+        Layout.fillWidth: true
+        spacing: 6
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 8
+            radius: 4
+            color: Tema.borde
+            Rectangle { width: parent.width * Math.min(1, Math.sqrt(Editor.nivelVoz)); height: 8; radius: 4; color: Editor.nivelVoz > 0.95 ? Tema.amarillo : Tema.rosa }
+        }
+        Rotulo {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: qsTr("Habla mientras ves el pase. Va sin sonido para que solo se grabe tu voz.")
+        }
     }
     ColumnLayout {
         visible: raiz.hay
@@ -175,7 +212,8 @@ ColumnLayout {
         Deslizador { nombre: qsTr("Hasta el segundo"); valor: raiz.pista.salida ?? 0; a: Math.max(1, raiz.pista.largo ?? 1); decimales: 1; unidad: "s"; onCambio: v => Editor.cambiarMusica("salida", v) }
         Deslizador { nombre: qsTr("Entrada suave"); valor: raiz.pista.subida ?? 0; a: 10; decimales: 1; unidad: "s"; onCambio: v => Editor.cambiarMusica("subida", v) }
         Deslizador { nombre: qsTr("Salida suave"); valor: raiz.pista.bajada ?? 0; a: 10; decimales: 1; unidad: "s"; onCambio: v => Editor.cambiarMusica("bajada", v) }
-        Deslizador { nombre: qsTr("Bajar cuando suene un video"); valor: raiz.pista.atenuar ?? 0; a: 1; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarMusica("atenuar", v) }
+        Deslizador { nombre: qsTr("Bajar con videos y voces"); valor: raiz.pista.atenuar ?? 0; a: 1; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarMusica("atenuar", v) }
+        Interruptor { text: qsTr("Es una voz: baja la música mientras suena"); valor: raiz.pista.voz ?? false; onCambio: v => Editor.cambiarMusica("voz", v) }
         Interruptor { text: qsTr("Repetir si termina antes"); valor: raiz.pista.repetir ?? false; onCambio: v => Editor.cambiarMusica("repetir", v) }
 
         Rotulo {

@@ -5,6 +5,7 @@
 #include "modelo.h"
 #include "nucleo/proyecto.h"
 #include "render/exportador.h"
+#include "grabador.h"
 #include "reproductor.h"
 
 #include <QElapsedTimer>
@@ -37,6 +38,9 @@ class Editor : public QObject {
     Q_PROPERTY(QVariantMap diapositiva READ diapositiva NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap capa READ capa NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap musica READ musica NOTIFY fichaCambio)
+    Q_PROPERTY(QVariantList sonidos READ listaSonidos CONSTANT)
+    Q_PROPERTY(bool grabando READ grabando NOTIFY cambioGrabacion)
+    Q_PROPERTY(double nivelVoz READ nivelVoz NOTIFY posicionCambio)
     Q_PROPERTY(bool buscandoRitmo READ buscandoRitmo NOTIFY cambioRitmo)
     Q_PROPERTY(QVariantList pistas READ pistas NOTIFY fichaCambio)
     Q_PROPERTY(int pista READ pistaActual WRITE elegirPista NOTIFY fichaCambio)
@@ -91,6 +95,9 @@ public:
     QStringList listaMovimientosTexto() const;
     QVariantList listaEstilosPase() const;
     QVariantMap musica() const; // la pista elegida
+    QVariantList listaSonidos() const;
+    bool grabando() const { return m_grabador.activo(); }
+    double nivelVoz() const { return m_grabador.nivel(); }
     bool buscandoRitmo() const { return m_buscandoRitmo; }
     QVariantList pistas() const;
     int pistaActual() const;
@@ -137,6 +144,10 @@ public:
 
     Q_INVOKABLE void importar(const QList<QUrl> &archivos);
     Q_INVOKABLE void importarCapas(const QList<QUrl> &archivos);
+    // Pone un efecto de sonido propio donde está el cursor.
+    Q_INVOKABLE void agregarSonido(const QString &id);
+    // Graba el micrófono mientras el pase corre sin sonido; al pausar o al terminar, la voz queda en su pista.
+    Q_INVOKABLE void grabarVoz();
     Q_INVOKABLE void importarMusica(const QUrl &archivo, bool otraPista = false);
     Q_INVOKABLE void buscarPerdidos(const QUrl &carpeta);
 
@@ -151,6 +162,8 @@ public:
 
     Q_INVOKABLE void agregarTexto(const QString &contenido);
     Q_INVOKABLE void agregarColor();
+    Q_INVOKABLE void agregarAjuste();
+    Q_INVOKABLE void copiarCapaATodas();
     Q_INVOKABLE void agruparCapa();
     Q_INVOKABLE void quitarCapa();
     Q_INVOKABLE void moverCapa(int de, int a);
@@ -210,6 +223,7 @@ signals:
     void importacionCambio();
     void exportacionCambio();
     void cambioRitmo();
+    void cambioGrabacion();
     void aviso(const QString &texto, bool problema);
     void exportacionLista(const QUrl &archivo, const QString &tipo); // video, imagenes o respaldo
 
@@ -220,6 +234,10 @@ private:
     void cambiado();                       // después de un cambio
     void cargar(const Proyecto &p, const QString &ruta);
     void refrescar();
+    void sonar(); // reproduce desde el cursor
+    void ponerPista(const Medio &m, PistaAudio a);
+    void empezarGrabacion();
+    void terminarGrabacion();
     void leerArchivos(const QList<QUrl> &archivos, const std::function<void(const QList<Medio> &)> &alTerminar);
     QString traerALaApp(const QUrl &u) const;
     Diapositiva *d();
@@ -235,6 +253,9 @@ private:
     Almacen m_almacen;
     Miniaturas *m_miniaturas; // del motor de QML
     Reproductor m_reproductor;
+    Grabador m_grabador;
+    QString m_rutaVoz;
+    qint64 m_inicioVoz = 0;
     Proyecto m_p;
     QString m_ruta;
     QList<Proyecto> m_atras, m_adelante;

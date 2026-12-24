@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/editor.h"
 #include "medios/ritmo.h"
+#include "medios/sonidos.h"
 #include "medios/mezclador.h"
 #include "nucleo/archivo.h"
 #include "render/compositor.h"
@@ -328,6 +329,67 @@ private slots:
             QVERIFY(std::abs(aSegundos(p.inicio(i) + p.solape(i) / 2) - (0.35 + 0.6 * (4 * i - 1))) < 0.05);
         e.deshacer();
         QCOMPARE(e.proyecto(), antes);
+    }
+
+    void efectosDeSonido()
+    {
+        for (const EfectoSonido &e : efectosSonido()) {
+            const std::vector<float> b = generarSonido(QLatin1String(e.id));
+            QVERIFY2(b.size() > 48000 * 2 / 5, e.id);
+            double suma = 0;
+            float mayor = 0;
+            for (float v : b) {
+                suma += v * v;
+                mayor = std::max(mayor, std::abs(v));
+            }
+            QVERIFY2(mayor > 0.4 && mayor < 0.95 && std::sqrt(suma / double(b.size())) > 0.01, e.id);
+            // Ni truena al terminar ni se nota la unión de los que se repiten.
+            const size_t n = b.size();
+            QVERIFY2(std::abs(b[n - 2] - (e.ambiente ? b[0] : 0)) < 0.25, e.id);
+        }
+        Editor e(nullptr);
+        e.importar(m_fotos);
+        QVERIFY(esperarImportacion(e, 4));
+        e.irA(3);
+        e.agregarSonido("campanita");
+        QTRY_COMPARE(e.pistas().size(), 1);
+        QCOMPARE(e.proyecto().audio[0].inicio, 3 * baseTiempo);
+        e.agregarSonido("olas");
+        QTRY_COMPARE(e.pistas().size(), 2);
+        QVERIFY(e.proyecto().audio[1].repetir);
+    }
+
+    void laVozBajaLaMusica()
+    {
+        const QString ruta = m_dir.filePath("fondo.wav"), voz = m_dir.filePath("voz.wav");
+        escribirWav(ruta, 12, [](int i) { return qint16(i % 100 < 50 ? 8000 : -8000); });
+        escribirWav(voz, 2, [](int) { return qint16(0); });
+        Proyecto p = Proyecto::nuevo();
+        Diapositiva d;
+        d.duracion = 12 * baseTiempo;
+        p.diapositivas = {d};
+        for (const QString &r : {ruta, voz}) {
+            p.medios.append(*analizarMedio(r, nullptr));
+            PistaAudio a;
+            a.medio = p.medios.last().id;
+            a.subida = a.bajada = 0;
+            p.audio.append(a);
+        }
+        p.audio[0].atenuar = 0.5;
+        p.audio[1].voz = true;
+        p.audio[1].inicio = 5 * baseTiempo;
+        Mezclador m(p);
+        auto nivel = [&](double s) {
+            std::vector<float> b(2000);
+            m.leer(qint64(s * 48000), 1000, b.data());
+            return std::abs(b[1000]);
+        };
+        const float normal = nivel(2);
+        QVERIFY(normal > 0.1);
+        QVERIFY(std::abs(nivel(6) / normal - 0.5) < 0.02);
+        QVERIFY(std::abs(nivel(9) / normal - 1) < 0.02);
+        const auto otra = Proyecto::deJson(p.aJson(), {}, nullptr);
+        QVERIFY(otra && otra->audio[1].voz && !otra->audio[0].voz);
     }
 
     void velocidadSinCambiarElTono()

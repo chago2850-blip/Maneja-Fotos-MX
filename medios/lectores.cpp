@@ -201,6 +201,57 @@ QImage leerHeif(const QString &ruta, QString *error)
     }
 }
 
+// Busca la fecha en los datos EXIF. Sirve para JPEG, HEIC, PNG, WebP y AVIF: en todos, el bloque
+// es un archivo TIFF pequeño, y solo cambia dónde está guardado.
+static QDateTime fechaExif(const QByteArray &b)
+{
+    for (qsizetype en = 0; (en = b.indexOf("Exif", en)) >= 0; en += 4) {
+        QByteArrayView t = QByteArrayView(b).sliced(en + 4);
+        while (!t.isEmpty() && t.front() == 0) // «Exif» lleva dos ceros detrás en JPEG y HEIC
+            t = t.sliced(1);
+        const bool chico = t.startsWith("II*");
+        if (!chico && !t.startsWith("MM"))
+            continue;
+        auto n = [&](qsizetype i, int bytes) -> quint32 {
+            quint32 v = 0;
+            if (i < 0 || i + bytes > t.size())
+                return 0;
+            for (int k = 0; k < bytes; ++k)
+                v |= quint32(uchar(t[i + k])) << 8 * (chico ? k : bytes - 1 - k);
+            return v;
+        };
+        // 0x9003 es cuándo se tomó; 0x0132, cuándo se modificó; 0x8769 lleva al directorio de la cámara.
+        auto buscar = [&](quint32 dir, quint32 etiqueta) -> quint32 {
+            const quint32 total = n(dir, 2);
+            for (quint32 k = 0; k < std::min(total, 512u); ++k)
+                if (n(dir + 2 + 12 * qsizetype(k), 2) == etiqueta)
+                    return n(dir + 10 + 12 * qsizetype(k), 4);
+            return 0;
+        };
+        const quint32 raiz = n(4, 4), camara = buscar(raiz, 0x8769);
+        for (quint32 donde : {camara ? buscar(camara, 0x9003) : 0, buscar(raiz, 0x0132)}) {
+            if (!donde || qsizetype(donde) + 19 > t.size())
+                continue;
+            const auto f = QDateTime::fromString(QString::fromLatin1(t.sliced(donde, 19)), QStringLiteral("yyyy:MM:dd HH:mm:ss"));
+            if (f.isValid())
+                return f;
+        }
+    }
+    return {};
+}
+
+QDateTime fechaDe(const QString &ruta)
+{
+    QFile f(ruta);
+    if (f.open(QIODevice::ReadOnly))
+        if (const QDateTime t = fechaExif(f.read(1 << 20)); t.isValid())
+            return t;
+    // Sin fracciones, para que el valor sea igual al volver a abrir el proyecto.
+    QDateTime t = QFileInfo(ruta).lastModified();
+    t.setMSecsSinceEpoch(t.toSecsSinceEpoch() * 1000);
+    return t;
+}
+
 std::optional<Medio> analizarMedio(const QString &ruta, QString *error)
 {
     Medio m;
@@ -208,6 +259,7 @@ std::optional<Medio> analizarMedio(const QString &ruta, QString *error)
     m.ruta = ruta;
     m.bytes = QFileInfo(ruta).size();
     m.huella = huellaDe(ruta);
+    m.fecha = fechaDe(ruta);
 
     QImageReader r(ruta);
     r.setDecideFormatFromContent(true);

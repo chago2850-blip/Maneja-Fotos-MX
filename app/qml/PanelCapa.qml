@@ -12,6 +12,7 @@ ColumnLayout {
     readonly property bool esVideo: capa.tipo === 1
     readonly property bool esColor: capa.tipo === 3
     readonly property bool esGrupo: capa.tipo === 4
+    readonly property bool esAjuste: capa.tipo === 5
     readonly property bool esMedio: hay && capa.tipo < 2
     spacing: 8
 
@@ -19,7 +20,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Boton {
             icono: "foto"
-            text: qsTr("Imagen o video")
+            text: qsTr("Imagen")
+            ayuda: qsTr("Agregar una imagen o un video")
             enabled: Editor.cuenta > 0
             Layout.fillWidth: true
             onClicked: raiz.pedirCapa()
@@ -31,6 +33,7 @@ ColumnLayout {
             onClicked: Editor.agregarTexto(qsTr("Escribe aquí"))
         }
         Boton { icono: "color"; ayuda: qsTr("Agregar color o degradado"); onClicked: Editor.agregarColor() }
+        Boton { icono: "ajuste"; ayuda: qsTr("Agregar un ajuste a todo lo que está detrás"); enabled: Editor.cuenta > 0; onClicked: Editor.agregarAjuste() }
         Boton { icono: "grupo"; ayuda: qsTr("Meter la capa elegida en un grupo"); enabled: raiz.hay; onClicked: Editor.agruparCapa() }
     }
 
@@ -127,6 +130,31 @@ ColumnLayout {
                 }
             }
         }
+        Plegable {
+            titulo: qsTr("Datos automáticos")
+            usado: (raiz.capa.texto ?? "").includes("{")
+            Rotulo {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Se llenan solos en cada diapositiva. Toca uno para agregarlo al título.")
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 4
+                Repeater {
+                    model: [[qsTr("Nombre del archivo"), "{archivo}"], [qsTr("Fecha de la foto"), "{fecha}"], [qsTr("Hora"), "{hora}"],
+                            [qsTr("Número"), "{número}"], [qsTr("Total"), "{total}"]]
+                    Boton {
+                        required property var modelData
+                        text: modelData[0]
+                        onClicked: {
+                            const t = raiz.capa.texto ?? ""
+                            Editor.cambiarCapa("texto", t === qsTr("Escribe aquí") || !t ? modelData[1] : t + " " + modelData[1])
+                        }
+                    }
+                }
+            }
+        }
         Selector {
             model: Editor.fuentes
             currentIndex: Editor.fuentes.indexOf(raiz.capa.fuente)
@@ -219,6 +247,20 @@ ColumnLayout {
         Colores { valor: raiz.capa.color1 ?? "white"; onCambio: c => Editor.cambiarCapa("color1", c) }
         Colores { visible: (raiz.capa.relleno ?? 0) > 0; valor: raiz.capa.color2 ?? "white"; onCambio: c => Editor.cambiarCapa("color2", c) }
         Deslizador { visible: raiz.capa.relleno === 1; nombre: qsTr("Dirección"); valor: raiz.capa.angulo ?? 90; de: 0; a: 360; unidad: "°"; neutro: 90; onCambio: v => Editor.cambiarCapa("angulo", v) }
+    }
+
+    Rotulo {
+        visible: raiz.esAjuste
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: qsTr("Cambia el color, el desenfoque y el enfoque de todas las capas que tiene detrás. Con una silueta, solo de esa parte.")
+    }
+    Boton {
+        visible: raiz.hay && !raiz.esGrupo
+        text: qsTr("Copiar esta capa a todas las diapositivas")
+        Layout.fillWidth: true
+        enabled: Editor.cuenta > 1
+        onClicked: Editor.copiarCapaATodas()
     }
 
     // ---------------------------------------------------------- Movimiento
@@ -318,7 +360,7 @@ ColumnLayout {
     }
 
     Plegable {
-        visible: raiz.esMedio || raiz.esColor
+        visible: raiz.esMedio || raiz.esColor || raiz.esAjuste
         titulo: qsTr("Forma, borde y sombra")
         usado: (raiz.capa.forma ?? 0) > 0 || (raiz.capa.esquinas ?? 0) > 0 || (raiz.capa.suavizado ?? 0) > 0 || (raiz.capa.borde ?? 0) > 0 || (raiz.capa.sombraCapa ?? 0) > 0
         Selector {

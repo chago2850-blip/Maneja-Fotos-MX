@@ -17,6 +17,8 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 - Asistente que arma el pase completo en cuatro estilos y lo ajusta a la canción.
 - Cambios de foto al ritmo de la canción, que la app detecta sola.
 - Estilos de diapositiva con un toque: fondo suave, marco, instantánea, círculo y cine.
+- Capas de ajuste y títulos con datos automáticos de cada foto (nombre, fecha, número).
+- Efectos de sonido propios y grabación de voz, con la música bajando sola mientras hablas.
 - Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
 - Seis transiciones propias: fundido, barrido suave, papel picado, biombo, oleaje y acercamiento.
 - Varias pistas de música, con forma de onda, volumen por puntos, y bajada automática cuando suena un video.

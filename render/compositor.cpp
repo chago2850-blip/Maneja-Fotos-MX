@@ -54,7 +54,7 @@ quint32 Compositor::escribir(const Datos &d)
     return en;
 }
 
-void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino)
+void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino, bool niveles)
 {
     static const float cuadrado[] = {0, 0, 0, 1, 1, 0, 1, 1};
     if (!m_vertices) {
@@ -74,7 +74,8 @@ void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTa
         m_vacia->create();
     }
 
-    if (!m_lienzos[0].textura || m_lienzos[0].textura->pixelSize() != tamano) {
+    if (!m_lienzos[0].textura || m_lienzos[0].textura->pixelSize() != tamano || niveles != m_niveles) {
+        m_niveles = niveles;
         m_enlacesLienzos.clear();
         for (Lienzo &l : m_lienzos)
             l = {};
@@ -133,7 +134,10 @@ void Compositor::crearLienzo(int i, QSize tamano)
     const auto formato = m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F, QRhiTexture::RenderTarget)
                              ? QRhiTexture::RGBA16F
                              : QRhiTexture::RGBA8;
-    l.textura.reset(m_rhi->newTexture(formato, tamano, 1, QRhiTexture::RenderTarget));
+    QRhiTexture::Flags usos = QRhiTexture::RenderTarget;
+    if (m_niveles)
+        usos |= QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips;
+    l.textura.reset(m_rhi->newTexture(formato, tamano, 1, usos));
     l.textura->create();
     auto destino = [&](QRhiTextureRenderTarget::Flags f, std::unique_ptr<QRhiRenderPassDescriptor> &pase) {
         std::unique_ptr<QRhiTextureRenderTarget> d(m_rhi->newTextureRenderTarget({QRhiColorAttachment(l.textura.get())}, f));
@@ -159,6 +163,22 @@ QRhiShaderResourceBindings *Compositor::enlazar(std::initializer_list<int> lienz
             lista.append(E::sampledTexture(n++, E::FragmentStage, m_lienzos[i].textura.get(), m_directo.get()));
         e.reset(m_rhi->newShaderResourceBindings());
         e->setBindings(lista.cbegin(), lista.cend());
+        e->create();
+    }
+    return e.get();
+}
+
+// El lienzo como imagen de una capa de ajuste.
+QRhiShaderResourceBindings *Compositor::enlazarFondo(int lienzo)
+{
+    auto &e = m_enlacesLienzos[{lienzo}];
+    if (!e) {
+        using E = QRhiShaderResourceBinding;
+        e.reset(m_rhi->newShaderResourceBindings());
+        e->setBindings({
+            E::uniformBufferWithDynamicOffset(0, E::VertexStage | E::FragmentStage, m_uniformes.get(), sizeof(Datos)),
+            E::sampledTexture(1, E::FragmentStage, m_lienzos[lienzo].textura.get(), m_niveles ? m_muestreo.get() : m_directo.get()),
+        });
         e->create();
     }
     return e.get();
@@ -219,11 +239,11 @@ static void ponerColor(float (&v)[4], const QColor &c)
     poner(v, lineal(c.redF()), lineal(c.greenF()), lineal(c.blueF()), c.alphaF());
 }
 
-const QList<QRectF> &Compositor::piezas(const Capa &c, QSizeF lienzo)
+const QList<QRectF> &Compositor::piezas(const QString &id, const EstiloTexto &e, PiezaTexto pieza, QSizeF lienzo)
 {
-    Piezas &p = m_piezas[c.id];
-    if (p.zonas.isEmpty() || p.estilo != c.texto || p.lienzo != lienzo || p.pieza != c.animaTexto.pieza)
-        p = {c.texto, lienzo, c.animaTexto.pieza, piezasTexto(c.texto, lienzo, c.animaTexto.pieza)};
+    Piezas &p = m_piezas[id];
+    if (p.zonas.isEmpty() || p.estilo != e || p.lienzo != lienzo || p.pieza != pieza)
+        p = {e, lienzo, pieza, piezasTexto(e, lienzo, pieza)};
     return p.zonas;
 }
 
@@ -236,13 +256,16 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
     Textura tex;
     QSizeF natural = lienzo;
     QString clave;
+    EstiloTexto estilo = c.texto;
+    const bool ajuste = c.tipo == TipoCapa::Ajuste;
     if (c.tipo == TipoCapa::Texto) {
-        if (c.texto.contenido.isEmpty())
+        estilo.contenido = textoResuelto(p, d, c.texto.contenido);
+        if (estilo.contenido.trimmed().isEmpty())
             return {};
-        natural = Almacen::medirTexto(c.texto, lienzo);
-        tex = m_almacen->texto(c.texto, lienzo, std::clamp(d.escalaMaxima(c), 0.1, 8.0));
+        natural = Almacen::medirTexto(estilo, lienzo);
+        tex = m_almacen->texto(estilo, lienzo, std::clamp(d.escalaMaxima(c), 0.1, 8.0));
         clave = c.id;
-    } else if (c.tipo != TipoCapa::Color) {
+    } else if (c.tipo != TipoCapa::Color && !ajuste) {
         const Medio *m = p.medio(c.medio);
         if (!m)
             return {};
@@ -264,7 +287,10 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
     QRhiShaderResourceBindings *enlaces = m_enlacesCapa.get();
     bool recortada = false; // tiene transparencia propia
     Datos x{};
-    if (c.tipo != TipoCapa::Color) {
+    if (ajuste) {
+        enlaces = nullptr; // se conoce hasta dibujar: es el lienzo con las capas de atrás
+        poner(x.textura, lienzo.width(), lienzo.height(), 0, 0);
+    } else if (c.tipo != TipoCapa::Color) {
         if (tex.imagen.isNull()) {
             m_incompleto = true;
             return {};
@@ -296,7 +322,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
     const double lado = std::min(base.width(), base.height()) / 2;
 
     poner(x.zona, z.x(), z.y(), z.width(), z.height());
-    poner(x.datos, opacidad, recortada ? 0 : 1, c.tipo == TipoCapa::Color ? 1 : 0,
+    poner(x.datos, opacidad, recortada || ajuste ? 0 : 1, c.tipo == TipoCapa::Color ? 1 : ajuste ? 3 : 0,
           brillo != 0 || contraste != 0 || saturacion != 0 || temperatura != 0 || tinte != 0 || vineta != 0);
     poner(x.medida, 0, 0, base.width(), base.height());
     if (conSilueta)
@@ -311,7 +337,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         poner(x.color1, (k.blueF() - luz) * 0.564, (k.redF() - luz) * 0.713, c.clave.alcance * 0.4, 0.01 + c.clave.suavidad * 0.3);
         x.relleno[0] = 1;
     }
-    if (c.silueta.sombra > 0 && c.tipo != TipoCapa::Texto && !(conClave && !conSilueta)) {
+    if (c.silueta.sombra > 0 && c.tipo != TipoCapa::Texto && !ajuste && !(conClave && !conSilueta)) {
         Datos s = x;
         const double difusa = std::max(1.0, c.silueta.tamanoSombra * 0.08 * alto), baja = difusa * 0.6;
         s.datos[0] = float(opacidad * c.silueta.sombra);
@@ -340,7 +366,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         poner(x.relleno, c.relleno.tipo, std::cos(g), std::sin(g), 0);
     }
     if (c.tipo == TipoCapa::Texto && c.animaTexto.activa()) {
-        const QList<QRectF> &zonas = piezas(c, lienzo);
+        const QList<QRectF> &zonas = piezas(c.id, estilo, c.animaTexto.pieza, lienzo);
         std::vector<EstadoPieza> estados;
         for (int i = 0; i < zonas.size(); ++i)
             estados.push_back(estadoDePieza(c.animaTexto, i, int(zonas.size()), t, d.duracion));
@@ -386,7 +412,11 @@ std::vector<Compositor::Paso> Compositor::capas(QRhiResourceUpdateBatch *u, cons
         if (paso.capa.empty())
             continue;
         const Capa *m = c.mascara == c.id ? nullptr : d.capa(c.mascara);
-        paso.aparte = m || c.fusion != Fusion::Normal;
+        if (m && m->tipo == TipoCapa::Ajuste)
+            m = nullptr;
+        paso.ajuste = c.tipo == TipoCapa::Ajuste;
+        paso.conNiveles = paso.ajuste && c.ajustes.desenfoque.en(t) > 0;
+        paso.aparte = paso.ajuste || m || c.fusion != Fusion::Normal;
         if (paso.aparte) {
             if (m)
                 paso.mascara = capa(u, p, d, *m, t, lienzo);
@@ -437,9 +467,15 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
     m_cola.clear();
     const QSize tamano = destino->pixelSize();
     QRhiResourceUpdateBatch *u = m_rhi->nextResourceUpdateBatch();
-    preparar(u, tamano, destino);
-
     const Instante ahora = p.en(t);
+    // Según el proyecto y no el instante, para no rehacer los lienzos a media reproducción.
+    const bool niveles = std::any_of(p.diapositivas.begin(), p.diapositivas.end(), [](const Diapositiva &d) {
+        return std::any_of(d.capas.begin(), d.capas.end(), [](const Capa &c) {
+            return c.tipo == TipoCapa::Ajuste && (c.ajustes.desenfoque.animado() || c.ajustes.desenfoque.inicial() > 0);
+        });
+    });
+    preparar(u, tamano, destino, niveles);
+
     std::vector<Paso> pasos[2];
     if (ahora.a >= 0)
         pasos[0] = capas(u, p, p.diapositivas[ahora.a], ahora.ta, tamano);
@@ -514,9 +550,13 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
             }
             if (!limpio)
                 seguir();
+            if (paso.conNiveles) {
+                u = m_rhi->nextResourceUpdateBatch();
+                u->generateMips(m_lienzos[lienzos[k]].textura.get());
+            }
             pase(m_lienzos[3].destino.get(), Qt::transparent, m_dibujoCapa.get());
             for (const Dibujo &d : paso.capa)
-                dibujar(d.enlaces, d.desplazamiento);
+                dibujar(paso.ajuste ? enlazarFondo(lienzos[k]) : d.enlaces, d.desplazamiento);
             if (!paso.mascara.empty()) {
                 pase(m_lienzos[4].destino.get(), Qt::transparent, m_dibujoCapa.get());
                 for (const Dibujo &d : paso.mascara)

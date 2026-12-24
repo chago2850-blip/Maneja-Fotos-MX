@@ -51,6 +51,8 @@ private:
     struct Paso {
         std::vector<Dibujo> capa, mascara;
         bool aparte = false;
+        bool ajuste = false;      // toma como imagen lo que ya está dibujado detrás
+        bool conNiveles = false;  // necesita esa imagen también en tamaños menores
         quint32 fusion = 0;
     };
     // El mismo bloque para todos los sombreadores; cada uno lee solo el principio que necesita.
@@ -69,12 +71,13 @@ private:
         float textura[4];
     };
 
-    void preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino);
+    void preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino, bool niveles);
     std::vector<Paso> capas(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, qint64 t, QSizeF lienzo);
     std::vector<Dibujo> capa(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, const Capa &c, qint64 t,
                              QSizeF lienzo);
     void crearLienzo(int i, QSize tamano);
-    const QList<QRectF> &piezas(const Capa &c, QSizeF lienzo);
+    QRhiShaderResourceBindings *enlazarFondo(int lienzo);
+    const QList<QRectF> &piezas(const QString &id, const EstiloTexto &e, PiezaTexto pieza, QSizeF lienzo);
     struct Piezas {
         EstiloTexto estilo;
         QSizeF lienzo;
@@ -109,6 +112,7 @@ private:
     std::unordered_map<std::string, Subida> m_subidas;
     std::vector<char> m_cola;
     quint32 m_paso = 0;
+    bool m_niveles = false; // los lienzos guardan también sus versiones reducidas
 };
 
 } // namespace mf

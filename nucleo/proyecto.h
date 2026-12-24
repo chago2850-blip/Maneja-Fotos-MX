@@ -74,11 +74,12 @@ struct Medio {
     QSize tamano;
     qint64 duracion = 0;
     bool tieneAudio = false;
+    QDateTime fecha; // cuándo se tomó, según la cámara o, si no lo dice, el archivo
     QJsonObject extra;
     bool operator==(const Medio &) const = default;
 };
 
-enum class TipoCapa { Imagen, Video, Texto, Color, Grupo };
+enum class TipoCapa { Imagen, Video, Texto, Color, Grupo, Ajuste }; // Ajuste cambia todo lo que tiene detrás
 enum class Encaje { Cubrir, Contener };
 
 struct EstiloTexto {
@@ -261,7 +262,8 @@ struct PistaAudio {
     qint64 salida = 0;  // en el archivo; 0: hasta el final
     double volumen = 1.0;
     Animable curva = 1.0; // multiplica al volumen; el tiempo cuenta desde el inicio de la pista
-    double atenuar = 0;   // cuánto baja mientras suena un video, de 0 a 1
+    double atenuar = 0;   // cuánto baja mientras suena un video o una voz, de 0 a 1
+    bool voz = false;     // es una grabación de voz: la música baja mientras suena
     bool silencio = false;
     qint64 subida = baseTiempo;
     qint64 bajada = 3 * baseTiempo;
@@ -338,6 +340,9 @@ struct Proyecto {
 };
 
 QString nuevoId();
+
+// Cambia {archivo}, {fecha}, {hora}, {número} y {total} por los datos de la diapositiva.
+QString textoResuelto(const Proyecto &p, const Diapositiva &d, const QString &texto);
 
 // Aspecto de una diapositiva con foto. Las capas que pone un estilo llevan una seña en `extra`,
 // para que cambiar de estilo quite solo lo que puso el anterior.

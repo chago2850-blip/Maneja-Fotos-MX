@@ -43,7 +43,7 @@ std::optional<E> valorDe(const QString &nombre, const char *const (&nombres)[N])
 }
 
 constexpr const char *tiposMedio[] = {"imagen", "video", "audio"};
-constexpr const char *tiposCapa[] = {"imagen", "video", "texto", "color", "grupo"};
+constexpr const char *tiposCapa[] = {"imagen", "video", "texto", "color", "grupo", "ajuste"};
 constexpr const char *encajes[] = {"cubrir", "contener"};
 constexpr const char *curvas[] = {"suave", "lineal", "entrada", "salida", "rebote", "elastica", "escalon"};
 static_assert(std::size(curvas) == cuantasCurvas);
@@ -429,6 +429,40 @@ bool Proyecto::ajustarDuracion(qint64 objetivo)
     return std::abs(objetivo - duracion()) <= baseTiempo / 100;
 }
 
+QString textoResuelto(const Proyecto &p, const Diapositiva &d, const QString &texto)
+{
+    if (!texto.contains(u'{'))
+        return texto;
+    const Medio *m = nullptr;
+    for (const Capa &c : d.capas)
+        if (!m && (c.tipo == TipoCapa::Imagen || c.tipo == TipoCapa::Video))
+            m = p.medio(c.medio);
+    const QLocale es(QLocale::Spanish, QLocale::Mexico);
+    const auto suya = std::find_if(p.diapositivas.begin(), p.diapositivas.end(), [&](const Diapositiva &x) { return x.id == d.id; });
+    const std::pair<QStringList, QString> campos[] = {
+        {{"{archivo}"}, m ? QFileInfo(m->ruta).completeBaseName() : QString()},
+        {{"{fecha}"}, m ? es.toString(m->fecha.date(), QStringLiteral("d 'de' MMMM 'de' yyyy")) : QString()},
+        {{"{hora}"}, m ? es.toString(m->fecha.time(), QStringLiteral("H:mm")) : QString()},
+        {{"{número}", "{numero}"}, QString::number(suya - p.diapositivas.begin() + 1)},
+        {{"{total}"}, QString::number(p.diapositivas.size())},
+    };
+    // Se avanza sobre el original: así, un archivo que se llame «{total}» se queda como está.
+    QString r;
+    for (qsizetype i = 0; i < texto.size();) {
+        bool hallado = false;
+        for (const auto &[nombres, valor] : campos)
+            for (const QString &n : nombres)
+                if (!hallado && QStringView(texto).mid(i).startsWith(n, Qt::CaseInsensitive)) {
+                    r += valor;
+                    i += n.size();
+                    hallado = true;
+                }
+        if (!hallado)
+            r += texto[i++];
+    }
+    return r;
+}
+
 int Proyecto::alRitmo(const QList<qint64> &golpes, int cada)
 {
     // El cambio se nota a la mitad de la transición.
@@ -504,6 +538,8 @@ static QJsonObject aJson(const Medio &m, const QString &carpeta)
     o["alto"] = m.tamano.height();
     o["duracion"] = m.duracion;
     o["tieneAudio"] = m.tieneAudio;
+    if (m.fecha.isValid())
+        o["fecha"] = m.fecha.toString(Qt::ISODate);
     return o;
 }
 
@@ -678,6 +714,7 @@ QJsonObject Proyecto::aJson(const QString &carpeta) const
         ponerSi(x, "salida", a.salida, a.salida > 0);
         ponerAnimable(x, "curva", a.curva, 1);
         ponerSi(x, "atenuar", a.atenuar, a.atenuar > 0);
+        ponerSi(x, "voz", true, a.voz);
         ponerSi(x, "silencio", true, a.silencio);
         x["subida"] = a.subida;
         x["bajada"] = a.bajada;
@@ -732,6 +769,7 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             m.ruta = QDir::cleanPath(QDir(carpeta).absoluteFilePath(m.ruta));
         m.huella = v["huella"].toString();
         m.bytes = v["bytes"].toInteger();
+        m.fecha = QDateTime::fromString(v["fecha"].toString(), Qt::ISODate);
         m.tamano = {v["ancho"].toInt(), v["alto"].toInt()};
         m.duracion = tiempo(v["duracion"], 0);
         m.tieneAudio = v["tieneAudio"].toBool();
@@ -849,6 +887,7 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
         a.salida = tiempo(v["salida"], 0);
         a.curva = Animable::deJson(v["curva"], 1);
         a.atenuar = fraccion(v["atenuar"]);
+        a.voz = v["voz"].toBool();
         a.silencio = v["silencio"].toBool();
         a.subida = tiempo(v["subida"], baseTiempo);
         a.bajada = tiempo(v["bajada"], 3 * baseTiempo);
@@ -1004,7 +1043,7 @@ QSizeF tamanoBase(const Capa &capa, QSizeF natural, QSizeF lienzo)
 {
     if (capa.tipo == TipoCapa::Texto)
         return natural; // el texto ya se mide en píxeles del lienzo
-    if (capa.tipo == TipoCapa::Color || capa.tipo == TipoCapa::Grupo)
+    if (capa.tipo == TipoCapa::Color || capa.tipo == TipoCapa::Grupo || capa.tipo == TipoCapa::Ajuste)
         return lienzo;
     const QSizeF visible(natural.width() * capa.recorte.width(), natural.height() * capa.recorte.height());
     if (visible.isEmpty())

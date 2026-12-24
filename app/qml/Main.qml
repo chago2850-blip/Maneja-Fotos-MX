@@ -200,7 +200,7 @@ ApplicationWindow {
                     implicitHeight: [pCapa, pDiapositiva, pMusica][ventana.pestana].implicitHeight
                     PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open() }
                     PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1; onPedirMarca: imagenMarca.open() }
-                    PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: otra => { cancion.otraPista = otra; cancion.open() } }
+                    PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: otra => { cancion.otraPista = otra; cancion.open() }; onPedirSonido: sonidos.open() }
                 }
                 Connections {
                     target: ventana
@@ -287,6 +287,7 @@ ApplicationWindow {
     FolderDialog { id: carpetaImagenes; onAccepted: Editor.exportarImagenes(selectedFolder, imagenes.alto, imagenes.formato) }
     DialogoImagenes { id: imagenes; onElegido: Editor.movil ? zipImagenes.open() : carpetaImagenes.open() }
     DialogoArmar { id: armar }
+    DialogoSonidos { id: sonidos }
     DialogoExportar {
         id: exportar
         onElegido: (alto, calidad, rapido) => {

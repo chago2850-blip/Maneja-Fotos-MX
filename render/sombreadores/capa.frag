@@ -6,7 +6,7 @@ layout(location = 0) out vec4 color;
 layout(std140, binding = 0) uniform U {
     mat4 matriz;
     vec4 zona;    // parte de la textura que se usa: x, y, ancho, alto
-    vec4 datos;   // x: opacidad, y: 1 si la textura es opaca y está en sRGB, z: 0 textura, 1 color, 2 sombra, w: 1 si hay ajustes
+    vec4 datos;   // x: opacidad, y: 1 si la textura es opaca y está en sRGB, z: 0 textura, 1 color, 2 sombra, 3 lo que hay detrás, w: 1 si hay ajustes
     vec4 medida;  // xy: margen, zw: tamaño de la capa en píxeles del lienzo
     vec4 tono;    // brillo, contraste, saturación, temperatura
     vec4 efecto;  // tinte, viñeta, radio del desenfoque en píxeles, enfoque; en la sombra, w es su desplazamiento
@@ -37,7 +37,7 @@ vec4 leer(vec2 p)
 // Disco de muestras en espiral con peso de campana; el nivel de detalle cubre el espacio entre ellas.
 vec4 desenfocar(vec2 centro, float radio)
 {
-    vec2 r = radio / medida.zw;
+    vec2 r = radio / (datos.z > 2.5 ? textura.xy : medida.zw);
     vec2 puntos = r * zona.zw * textura.xy;
     float nivel = log2(max(1.0, max(puntos.x, puntos.y) * 0.3));
     vec4 s = vec4(0.0);
@@ -154,7 +154,7 @@ vec4 ajustar(vec4 c)
 void main()
 {
     vec2 p = (v - 0.5) * medida.zw;
-    if (datos.z > 1.5) {
+    if (datos.z > 1.5 && datos.z < 2.5) {
         // La sombra sigue la silueta de la capa o, si es un recorte, la de su transparencia.
         float a = datos.y > 0.5 ? 1.0 - smoothstep(-efecto.z, efecto.z, distancia(p - vec2(0.0, efecto.w)))
                                 : desenfocar(v - vec2(0.0, efecto.w / medida.w), efecto.z).a;
@@ -162,13 +162,15 @@ void main()
         return;
     }
     vec4 c;
-    if (datos.z > 0.5) {
+    if (datos.z > 0.5 && datos.z < 1.5) {
         float t = relleno.x < 0.5 ? 0.0 : relleno.x < 1.5 ? dot(v - 0.5, relleno.yz) + 0.5 : length(v * 2.0 - 1.0) / 1.41421356;
         c = mix(color1, color2, clamp(t, 0.0, 1.0));
     } else {
-        c = efecto.z > 0.0 ? desenfocar(v, efecto.z) : leer(zona.xy + v * zona.zw);
+        // Una capa de ajuste no trae imagen: toma, de lo ya dibujado, el mismo punto de la pantalla.
+        vec2 q = datos.z > 2.5 ? gl_FragCoord.xy / textura.xy : v;
+        c = efecto.z > 0.0 ? desenfocar(q, efecto.z) : leer(zona.xy + q * zona.zw);
         if (efecto.w > 0.0 && efecto.z <= 0.0)
-            c = enfocar(zona.xy + v * zona.zw, c);
+            c = enfocar(zona.xy + q * zona.zw, c);
         if (relleno.x > 0.5)
             c = quitarColor(c);
     }

@@ -105,6 +105,22 @@ private slots:
         QCOMPARE(pase({3, 3}).alRitmo({}, 0), 0);
     }
 
+    void textosAutomaticos()
+    {
+        Proyecto p = pase({3, 3, 3});
+        Medio m;
+        m.id = "m";
+        m.ruta = "/fotos/Playa {total}.jpg";
+        m.fecha = QDateTime(QDate(2026, 3, 5), QTime(9, 7));
+        p.medios = {m};
+        Capa foto;
+        foto.medio = "m";
+        p.diapositivas[1].capas = {foto};
+        QCOMPARE(textoResuelto(p, p.diapositivas[1], "{archivo}, {fecha} {hora} ({NÚMERO} de {total}) {otro}"),
+                 "Playa {total}, 5 de marzo de 2026 9:07 (2 de 3) {otro}");
+        QCOMPARE(textoResuelto(p, p.diapositivas[0], "{fecha}|{numero}"), "|1");
+    }
+
     void estilosDeFoto()
     {
         Diapositiva d;

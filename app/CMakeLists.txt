@@ -5,6 +5,7 @@ qt_add_executable(maneja-fotos-mx WIN32 MACOSX_BUNDLE
     main.cpp
     autoprueba.cpp autoprueba.h
     editor.cpp editor.h
+    grabador.cpp grabador.h
     miniaturas.cpp miniaturas.h
     modelo.cpp modelo.h
     onda.cpp onda.h
@@ -29,6 +30,7 @@ qt_add_qml_module(maneja-fotos-mx
         qml/DialogoArmar.qml
         qml/DialogoExportar.qml
         qml/DialogoImagenes.qml
+        qml/DialogoSonidos.qml
         qml/Escenario.qml
         qml/Icono.qml
         qml/Interruptor.qml

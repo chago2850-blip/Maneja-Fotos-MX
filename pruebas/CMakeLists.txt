@@ -15,7 +15,7 @@ add_test(NAME pase COMMAND prueba_pase ${CMAKE_BINARY_DIR}/pase)
 set(app ${CMAKE_SOURCE_DIR}/app)
 qt_add_executable(prueba_editor prueba_editor.cpp
     ${app}/editor.cpp ${app}/editor.h ${app}/miniaturas.cpp ${app}/miniaturas.h ${app}/modelo.cpp ${app}/modelo.h
-    ${app}/reproductor.cpp ${app}/reproductor.h ${app}/miniaudio.cpp)
+    ${app}/grabador.cpp ${app}/grabador.h ${app}/reproductor.cpp ${app}/reproductor.h ${app}/miniaudio.cpp)
 target_include_directories(prueba_editor PRIVATE ${app})
 target_link_libraries(prueba_editor PRIVATE motor Qt6::Test Qt6::Quick)
 if(APPLE)

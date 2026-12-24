@@ -2,13 +2,16 @@
 #include "editor.h"
 #include "medios/lectores.h"
 #include "medios/ritmo.h"
+#include "medios/sonidos.h"
 #include "nucleo/archivo.h"
 #include "render/compositor.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QPermissions>
 #include <QPolygonF>
 #include <QRegularExpression>
 #include <QSettings>
@@ -45,6 +48,7 @@ Editor::Editor(QObject *padre) : QObject(padre), m_miniaturas(new Miniaturas)
 Editor::~Editor()
 {
     m_reproductor.detener();
+    m_grabador.detener();
     QThreadPool::globalInstance()->waitForDone(); // las tareas avisan a este objeto al terminar
     laInstancia = nullptr;
 }
@@ -147,7 +151,7 @@ void Editor::cambiado()
     refrescar();
     emit archivoCambio();
     if (m_reproductor.activo())
-        m_reproductor.iniciar(m_p, std::min(m_posicion, m_p.duracion()));
+        sonar();
 }
 
 void Editor::refrescar()
@@ -175,7 +179,10 @@ void Editor::refrescar()
             r = {x, r.second + 1};
         revisiones[x.id] = r;
         bool falta = false, video = false;
+        size_t datos = 0; // los textos automáticos cambian aunque la diapositiva siga igual
         for (const Capa &k : x.capas) {
+            if (k.texto.contenido.contains(u'{'))
+                datos = qHash(textoResuelto(m_p, x, k.texto.contenido), datos);
             falta |= m_idsPerdidos.contains(k.medio);
             video |= k.tipo == TipoCapa::Video;
         }
@@ -187,7 +194,7 @@ void Editor::refrescar()
                              {"solape", aSegundos(m_p.solape(i))},
                              {"falta", falta},
                              {"video", video},
-                             {"mini", QStringLiteral("image://mini/%1/%2-%3x%4-%5").arg(x.id).arg(r.second).arg(m_p.lienzo.width()).arg(m_p.lienzo.height()).arg(falta)}}});
+                             {"mini", QStringLiteral("image://mini/%1/%2-%3x%4-%5-%6").arg(x.id).arg(r.second).arg(m_p.lienzo.width()).arg(m_p.lienzo.height()).arg(falta).arg(datos)}}});
     }
     m_revisiones = revisiones;
     m_diapositivas.sincronizar(filas);
@@ -195,7 +202,7 @@ void Editor::refrescar()
     filas.clear();
     if (m_actual >= 0) {
         for (const Capa &k : m_p.diapositivas[m_actual].capas) {
-            const char *tipos[] = {"imagen", "video", "texto", "color", "grupo"};
+            const char *tipos[] = {"imagen", "video", "texto", "color", "grupo", "ajuste"};
             const Diapositiva &esta = m_p.diapositivas[m_actual];
             filas.append({k.id, {{"nombre", nombreDe(k)}, {"tipo", QLatin1String(tipos[int(k.tipo)])}, {"visible", k.visible},
                                  {"nivel", int(esta.grupos(k).size())},
@@ -739,7 +746,7 @@ void Editor::reproducir()
     if (m_posicion >= m_p.duracion() - 1)
         m_posicion = 0;
     m_editando = false;
-    m_reproductor.iniciar(m_p, m_posicion);
+    sonar();
     emit reproduccionCambio();
     emit muestraCambio();
 }
@@ -749,16 +756,36 @@ void Editor::pausar()
     if (!m_reproductor.activo())
         return;
     m_reproductor.detener();
+    terminarGrabacion();
     emit reproduccionCambio();
+}
+
+void Editor::sonar()
+{
+    m_posicion = std::min(m_posicion, m_p.duracion());
+    if (!m_grabador.activo()) {
+        m_reproductor.iniciar(m_p, m_posicion);
+        return;
+    }
+    // Mientras se graba, el pase va callado para que las bocinas no se metan en el micrófono.
+    Proyecto callado = m_p;
+    callado.audio.clear();
+    for (Diapositiva &x : callado.diapositivas)
+        for (Capa &k : x.capas)
+            k.silencio = true;
+    m_reproductor.iniciar(callado, m_posicion);
 }
 
 void Editor::irA(double segundos)
 {
+    // Saltar a otra parte cortaría la voz: primero se termina la grabación.
+    if (m_grabador.activo())
+        pausar();
     const bool sonaba = m_reproductor.activo();
     m_posicion = std::clamp<qint64>(desdeSegundos(segundos), 0, m_p.duracion());
     m_editando = false;
     if (sonaba)
-        m_reproductor.iniciar(m_p, m_posicion);
+        sonar();
     const Instante i = m_p.en(m_posicion);
     if (const int cual = i.b >= 0 && i.avance > 0.5 ? i.b : i.a; cual >= 0 && cual != m_actual) {
         m_actual = cual;
@@ -914,9 +941,12 @@ void Editor::moverDiapositiva(int de, int a)
 
 QSizeF Editor::natural(const Capa &k) const
 {
-    if (k.tipo == TipoCapa::Texto)
-        return Almacen::medirTexto(k.texto, m_p.lienzo);
-    if (k.tipo == TipoCapa::Color || k.tipo == TipoCapa::Grupo)
+    if (k.tipo == TipoCapa::Texto) {
+        EstiloTexto e = k.texto;
+        e.contenido = textoResuelto(m_p, m_p.diapositivas[m_actual], e.contenido);
+        return Almacen::medirTexto(e, m_p.lienzo);
+    }
+    if (k.tipo == TipoCapa::Color || k.tipo == TipoCapa::Ajuste || k.tipo == TipoCapa::Grupo)
         return m_p.lienzo;
     const Medio *m = m_p.medio(k.medio);
     return m ? QSizeF(m->tamano) : QSizeF();
@@ -1156,6 +1186,44 @@ void Editor::agregarColor()
     cambiado();
 }
 
+void Editor::agregarAjuste()
+{
+    if (!d())
+        return;
+    tocar();
+    Capa k;
+    k.id = nuevoId();
+    k.nombre = tr("Ajuste");
+    k.tipo = TipoCapa::Ajuste;
+    d()->capas.append(k);
+    m_capa = int(d()->capas.size()) - 1;
+    m_editando = true;
+    cambiado();
+}
+
+void Editor::copiarCapaATodas()
+{
+    if (!c() || cuenta() < 2)
+        return;
+    tocar();
+    Capa k = *c();
+    const qint64 dura = d()->duracion;
+    // Los grupos y las máscaras son capas de esta diapositiva: en las demás no existen.
+    k.grupo.clear();
+    k.mascara.clear();
+    for (int i = 0; i < cuenta(); ++i) {
+        if (i == m_actual)
+            continue;
+        Diapositiva &x = m_p.diapositivas[i];
+        Capa copia = k;
+        copia.id = nuevoId();
+        copia.cadaAnimable([&](Animable &a) { a.reescalar(dura, x.duracion); });
+        x.capas.append(copia);
+    }
+    cambiado();
+    emit aviso(tr("La capa ya está en todas las diapositivas."), false);
+}
+
 void Editor::agruparCapa()
 {
     if (!c())
@@ -1194,7 +1262,7 @@ QVariantList Editor::mascarasPosibles() const
     if (!k)
         return r;
     for (const Capa &g : m_p.diapositivas[m_actual].capas)
-        if (g.tipo != TipoCapa::Grupo && g.id != k->id && g.mascara != k->id)
+        if (g.tipo != TipoCapa::Grupo && g.tipo != TipoCapa::Ajuste && g.id != k->id && g.mascara != k->id)
             r.append(QVariantMap{{"id", g.id}, {"nombre", nombreDe(g)}});
     return r;
 }
@@ -1403,6 +1471,7 @@ QVariantMap Editor::musica() const
             {"volumen", a.volumen},
             {"puntos", puntos},
             {"atenuar", a.atenuar},
+            {"voz", a.voz},
             {"silencio", a.silencio},
             {"subida", aSegundos(a.subida)},
             {"bajada", aSegundos(a.bajada)},
@@ -1427,6 +1496,7 @@ void Editor::cambiarMusica(const QString &campo, const QVariant &valor)
     else if (campo == u"salida") a.salida = t >= largo ? 0 : std::max(t, a.entrada + minimo);
     else if (campo == u"repetir") a.repetir = valor.toBool();
     else if (campo == u"silencio") a.silencio = valor.toBool();
+    else if (campo == u"voz") a.voz = valor.toBool();
     else if (campo == u"atenuar") a.atenuar = std::clamp(valor.toDouble(), 0.0, 1.0);
     else if (campo == u"sinCurva") a.curva.fijar(1);
     cambiado();
@@ -1474,6 +1544,123 @@ void Editor::quitarPuntoVolumen(int i)
     if (i >= 0 && i < claves.size() && claves.size() > 1)
         claves.removeAt(i);
     a.curva = Animable(claves);
+    cambiado();
+}
+
+QVariantList Editor::listaSonidos() const
+{
+    QVariantList r;
+    for (const EfectoSonido &e : efectosSonido())
+        r.append(QVariantMap{{"id", QLatin1String(e.id)},
+                             {"nombre", QCoreApplication::translate("Sonidos", e.nombre)},
+                             {"ambiente", e.ambiente}});
+    return r;
+}
+
+void Editor::ponerPista(const Medio &m, PistaAudio a)
+{
+    a.id = nuevoId();
+    a.medio = capaDe(m).medio;
+    m_p.audio.append(a);
+    m_pista = int(m_p.audio.size()) - 1;
+}
+
+void Editor::agregarSonido(const QString &id)
+{
+    const auto &lista = efectosSonido();
+    const auto e = std::find_if(lista.begin(), lista.end(), [&](const EfectoSonido &x) { return id == QLatin1String(x.id); });
+    if (e == lista.end())
+        return;
+    // El nombre del archivo es el que se ve en la pista.
+    const QString carpeta = m_carpetaAuto + QStringLiteral("/sonidos"),
+                  ruta = carpeta + u'/' + QCoreApplication::translate("Sonidos", e->nombre) + QStringLiteral(".wav");
+    const qint64 donde = m_posicion;
+    QThreadPool::globalInstance()->start([this, id, carpeta, ruta, donde, ambiente = e->ambiente] {
+        std::optional<Medio> m;
+        QDir().mkpath(carpeta);
+        if (QFileInfo::exists(ruta) || escribirWav(ruta, generarSonido(id), 2))
+            m = analizarMedio(ruta, nullptr);
+        QMetaObject::invokeMethod(this, [=, this] {
+            if (!m) {
+                emit aviso(tr("No se pudo crear el sonido."), true);
+                return;
+            }
+            tocar();
+            PistaAudio a;
+            a.inicio = donde;
+            a.subida = a.bajada = ambiente ? baseTiempo : 0;
+            a.repetir = ambiente;
+            a.volumen = ambiente ? 0.5 : 0.9;
+            ponerPista(*m, a);
+            cambiado();
+        });
+    });
+}
+
+void Editor::grabarVoz()
+{
+    if (!cuenta() || m_grabador.activo())
+        return;
+#if QT_CONFIG(permissions)
+    const QMicrophonePermission permiso;
+    switch (qApp->checkPermission(permiso)) {
+    case Qt::PermissionStatus::Undetermined:
+        qApp->requestPermission(permiso, this, [this](const QPermission &p) {
+            if (p.status() == Qt::PermissionStatus::Granted)
+                empezarGrabacion();
+            else
+                emit aviso(tr("Sin permiso para usar el micrófono no se puede grabar."), true);
+        });
+        return;
+    case Qt::PermissionStatus::Denied:
+        emit aviso(tr("La app no tiene permiso para usar el micrófono. Puedes darlo en los ajustes de tu equipo."), true);
+        return;
+    case Qt::PermissionStatus::Granted:
+        break;
+    }
+#endif
+    empezarGrabacion();
+}
+
+void Editor::empezarGrabacion()
+{
+    pausar();
+    if (m_posicion >= m_p.duracion() - 1)
+        m_posicion = 0;
+    const QString carpeta = m_carpetaAuto + QStringLiteral("/medios");
+    QDir().mkpath(carpeta);
+    m_rutaVoz = carpeta + u'/' + tr("Voz %1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"))) + QStringLiteral(".wav");
+    if (!m_grabador.iniciar(m_rutaVoz)) {
+        emit aviso(tr("No se pudo usar el micrófono. Revisa que esté conectado."), true);
+        return;
+    }
+    m_inicioVoz = m_posicion;
+    emit cambioGrabacion();
+    reproducir();
+}
+
+void Editor::terminarGrabacion()
+{
+    if (!m_grabador.activo())
+        return;
+    const double segundos = m_grabador.detener();
+    emit cambioGrabacion();
+    const auto m = segundos > 0.2 ? analizarMedio(m_rutaVoz, nullptr) : std::nullopt;
+    if (!m) {
+        QFile::remove(m_rutaVoz);
+        emit aviso(tr("La grabación quedó vacía. Revisa el micrófono."), true);
+        return;
+    }
+    tocar();
+    // La música que ya estaba baja sola mientras se escucha la voz.
+    for (PistaAudio &a : m_p.audio)
+        if (!a.voz && a.atenuar == 0)
+            a.atenuar = 0.6;
+    PistaAudio a;
+    a.inicio = m_inicioVoz;
+    a.subida = a.bajada = baseTiempo / 20;
+    a.voz = true;
+    ponerPista(*m, a);
     cambiado();
 }
 

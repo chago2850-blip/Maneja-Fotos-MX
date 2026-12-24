@@ -1,10 +1,12 @@
 <?xml version="1.0"?>
-<!-- La app no pide ningún permiso: los archivos se eligen con el selector del sistema. -->
+<!-- El único permiso es el micrófono, y se pide al tocar «Grabar voz». Los archivos se eligen con el selector del sistema. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="mx.manejafotos.app"
     android:installLocation="auto"
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <supports-screens
         android:anyDensity="true"
         android:largeScreens="true"

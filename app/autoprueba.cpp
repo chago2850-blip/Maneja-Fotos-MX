@@ -207,6 +207,38 @@ void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
                  d.capas[0].mascaraInvertida = true;
              }),
              {{centro, gris}, {esquina, blanco}, {lejos, rojo}});
+    comparar(QStringLiteral("capa de ajuste"), pintar("ajuste", [&](Diapositiva &d) {
+                 Capa k;
+                 k.id = QStringLiteral("ajuste");
+                 k.tipo = TipoCapa::Ajuste;
+                 k.ajustes.saturacion = -1.0;
+                 k.silueta.forma = Forma::Circulo;
+                 k.escala = 0.5;
+                 k.x = 0.25;
+                 d.capas.append(k);
+             }),
+             {{QPoint(480, 180), QColor(105, 105, 105)}, {centro, rojo}, {lejos, rojo}, {esquina, blanco}});
+    {
+        // El ajuste toma el mismo punto de la pantalla: la frontera entre el blanco y el rojo no se mueve ni se voltea.
+        const QImage antes = pintar("ajuste-nada", [](Diapositiva &) {});
+        const QImage im = pintar("ajuste-desenfoque", [](Diapositiva &d) {
+            Capa k;
+            k.id = QStringLiteral("ajuste");
+            k.tipo = TipoCapa::Ajuste;
+            k.ajustes.desenfoque = 0.5;
+            d.capas.append(k);
+        });
+        int distintos = 0, suaves = 0;
+        for (int y = 0; y < im.height(); y += 4)
+            for (int x = 0; x < im.width(); x += 4) {
+                const bool igual = parecido(im.pixelColor(x, y), antes.pixelColor(x, y), 12);
+                distintos += !igual;
+                const int g = im.pixelColor(x, y).green();
+                suaves += g > 60 && g < 230;
+            }
+        comprobar(suaves > 60 && distintos < 160 * 90 / 5 && parecido(im.pixelColor(lejos), rojo, 6),
+                  QStringLiteral("ajuste con desenfoque: %1 suaves, %2 distintos").arg(suaves).arg(distintos));
+    }
     comparar(QStringLiteral("grupo"), pintar("grupo", [](Diapositiva &d) {
                  Capa g;
                  g.id = QStringLiteral("grupo");

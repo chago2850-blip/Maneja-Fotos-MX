@@ -34,7 +34,7 @@ private:
     float ganancia(const Tramo &t, qint64 muestra) const; // curva y atenuación, sin las rampas
 
     std::vector<Tramo> m_tramos;
-    std::vector<std::pair<qint64, qint64>> m_voces; // cuándo suena un video, para bajar la música
+    std::vector<std::pair<qint64, qint64>> m_voces; // cuándo suena un video o una voz, para bajar la música
     std::vector<float> m_buf;
     qint64 m_total = 0;
 };

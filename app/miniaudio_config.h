@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// De miniaudio solo se usa la salida de sonido; leer archivos le toca a FFmpeg.
+// De miniaudio solo se usan la salida de sonido y el micrófono; leer archivos le toca a FFmpeg.
 #pragma once
 #define MA_NO_DECODING
 #define MA_NO_ENCODING

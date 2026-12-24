@@ -38,6 +38,8 @@ Mezclador::Mezclador(const Proyecto &p)
         m_tramos.push_back({m->ruta, inicio, fin, aMuestras(a.entrada), a.repetir ? largo : 0,
                             std::max(minimo, aMuestras(a.subida)), std::max(minimo, aMuestras(a.bajada)), a.volumen,
                             a.curva, a.atenuar, 1, {}, {}});
+        if (a.voz)
+            m_voces.emplace_back(inicio, fin);
     }
 
     const QList<qint64> inicios = p.inicios();
@@ -64,7 +66,7 @@ float Mezclador::ganancia(const Tramo &t, qint64 muestra) const
     if (t.curva.animado() || t.curva.inicial() != 1)
         g *= std::max(0.0, t.curva.en(av_rescale(muestra - t.inicio, baseTiempo, muestreo)));
     if (t.atenuar > 0) {
-        // Baja medio segundo antes de que empiece el video y vuelve medio segundo después.
+        // Baja medio segundo antes de que empiece la voz y vuelve medio segundo después.
         double cerca = 0;
         for (const auto &[a, b] : m_voces) {
             const double lejos = double(std::max({a - muestra, muestra - b, qint64(0)})) / (muestreo / 2);

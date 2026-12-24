@@ -69,7 +69,11 @@ QImage Miniaturas::pintar(const QString &id, int alto)
     if (d == p.diapositivas.cend())
         return vacia;
     vacia.fill(d->fondo);
-    p.diapositivas = {Diapositiva(*d)};
+    Diapositiva sola = *d;
+    // Los datos automáticos se llenan antes de quedarse sin las demás: así cuentan bien.
+    for (Capa &c : sola.capas)
+        c.texto.contenido = textoResuelto(p, sola, c.texto.contenido);
+    p.diapositivas = {sola};
     try {
         if (!m_pintor || m_pintor->tamano != tamano) {
             m_pintor.reset();
