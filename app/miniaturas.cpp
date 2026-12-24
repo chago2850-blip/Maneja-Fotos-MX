@@ -82,7 +82,10 @@ QImage Miniaturas::pintar(const QString &id, int alto)
             nuevo->dibujante = std::make_unique<Dibujante>(m_superficie.get(), &nuevo->almacen, tamano);
             m_pintor = std::move(nuevo);
         }
-        return m_pintor->dibujante->imagen(p, p.duracion() / 2);
+        QImage r = m_pintor->dibujante->imagen(p, p.duracion() / 2);
+        if (p.gamaAmplia)
+            r.convertToColorSpace(QColorSpace(QColorSpace::SRgb));
+        return r;
     } catch (const std::exception &e) {
         qWarning("Miniatura: %s", e.what());
         m_pintor.reset();

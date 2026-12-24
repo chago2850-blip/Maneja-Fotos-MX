@@ -753,6 +753,7 @@ QJsonObject Proyecto::aJson(const QString &carpeta) const
     l["ancho"] = lienzo.width();
     l["alto"] = lienzo.height();
     l["cuadros"] = QJsonArray{cuadrosNum, cuadrosDen};
+    ponerSi(l, "gamaAmplia", true, gamaAmplia);
     o["lienzo"] = l;
 
     QJsonArray jm;
@@ -832,6 +833,7 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
     p.id = j["id"].toString(nuevoId());
     const QJsonObject l = j["lienzo"].toObject();
     p.lienzo = {l["ancho"].toInt(1920), l["alto"].toInt(1080)};
+    p.gamaAmplia = l["gamaAmplia"].toBool();
     p.cuadrosNum = l["cuadros"][0].toInt(30);
     p.cuadrosDen = l["cuadros"][1].toInt(1);
     if (p.lienzo.width() < 2 || p.lienzo.height() < 2 || p.cuadrosNum < 1 || p.cuadrosDen < 1)

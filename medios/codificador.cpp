@@ -55,7 +55,7 @@ struct Codificador::Interno {
         cv->pix_fmt = AV_PIX_FMT_YUV420P;
         cv->color_range = AVCOL_RANGE_MPEG;
         cv->colorspace = AVCOL_SPC_BT709;
-        cv->color_primaries = AVCOL_PRI_BT709;
+        cv->color_primaries = a.gamaAmplia ? AVCOL_PRI_SMPTE432 : AVCOL_PRI_BT709;
         cv->color_trc = AVCOL_TRC_BT709;
         const bool x264 = qstrcmp(nombre, "libx264") == 0, svt = qstrcmp(nombre, "libsvtav1") == 0;
         // Para dar la cabecera antes de tiempo, FFmpeg manda un cuadro de prueba al codificador del teléfono y lo vacía;

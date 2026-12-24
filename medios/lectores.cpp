@@ -230,12 +230,12 @@ QSize medirRaw(const QString &ruta)
     return {r->imgdata.sizes.iwidth, r->imgdata.sizes.iheight};
 }
 
-QImage leerRaw(const QString &ruta, int lado)
+QImage leerRaw(const QString &ruta, int lado, bool gamaAmplia)
 {
     const auto r = std::make_unique<LibRaw>();
     auto &op = r->imgdata.params;
     op.use_camera_wb = 1;
-    op.output_color = 1; // sRGB
+    op.output_color = gamaAmplia ? 7 : 1; // Display P3 o sRGB
     op.output_bps = 8;
     op.gamm[0] = 1 / 2.4;
     op.gamm[1] = 12.92;
@@ -249,6 +249,8 @@ QImage leerRaw(const QString &ruta, int lado)
     QImage s;
     if (im && im->type == LIBRAW_IMAGE_BITMAP && im->colors == 3 && im->bits == 8)
         s = QImage(im->data, im->width, im->height, im->width * 3, QImage::Format_RGB888).copy();
+    if (gamaAmplia)
+        s.setColorSpace(QColorSpace(QColorSpace::DisplayP3));
     LibRaw::dcraw_clear_mem(im);
     return s;
 }

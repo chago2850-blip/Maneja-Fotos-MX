@@ -9,6 +9,7 @@ qt_add_executable(maneja-fotos-mx WIN32 MACOSX_BUNDLE
     miniaturas.cpp miniaturas.h
     modelo.cpp modelo.h
     onda.cpp onda.h
+    pantalla.cpp pantalla.h
     reproductor.cpp reproductor.h
     vistaprevia.cpp vistaprevia.h
     miniaudio.cpp miniaudio_config.h

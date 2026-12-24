@@ -56,6 +56,7 @@ class Editor : public QObject {
     Q_PROPERTY(QVariantList pistas READ pistas NOTIFY fichaCambio)
     Q_PROPERTY(int pista READ pistaActual WRITE elegirPista NOTIFY fichaCambio)
     Q_PROPERTY(QSize lienzo READ lienzo NOTIFY proyectoCambio)
+    Q_PROPERTY(bool gamaAmplia READ gamaAmplia WRITE cambiarGama NOTIFY proyectoCambio)
     Q_PROPERTY(double cuadros READ cuadros NOTIFY proyectoCambio)
     Q_PROPERTY(double duracion READ duracion NOTIFY proyectoCambio)
     Q_PROPERTY(double posicion READ posicion NOTIFY posicionCambio)
@@ -247,6 +248,8 @@ public:
     Q_INVOKABLE void importarMarca(const QUrl &archivo);
     Q_INVOKABLE void cambiarMarca(const QString &campo, double valor); // lugar, tamano, margen u opacidad
     Q_INVOKABLE void quitarMarca();
+    bool gamaAmplia() const { return m_p.gamaAmplia; }
+    void cambiarGama(bool amplia);
     Q_INVOKABLE void cambiarLienzo(int ancho, int alto);
     Q_INVOKABLE void cambiarCuadros(int num, int den);
 

@@ -160,6 +160,7 @@ ApplicationWindow {
                             onTriggered: Editor.cambiarLienzo(modelData.w, modelData.h)
                         }
                     }
+                    OpcionMenu { text: Editor.gamaAmplia ? qsTr("Usar colores comunes (sRGB)") : qsTr("Usar gama amplia (Display P3)"); onTriggered: Editor.gamaAmplia = !Editor.gamaAmplia }
                 }
             }
             Boton {

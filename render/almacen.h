@@ -3,6 +3,7 @@
 
 #include "medios/lectores.h"
 
+#include <QColorSpace>
 #include <QHash>
 #include <QMutex>
 #include <QSet>
@@ -13,6 +14,7 @@ namespace mf {
 
 struct Textura {
     // Opaca: RGBA de 8 bits en sRGB. Con transparencia: 16 bits flotantes, luz lineal, premultiplicada.
+    // Si su espacio de color es Display P3, los valores ya están en gama amplia; si no, son sRGB.
     QImage imagen;
     quint64 version = 0; // cambia cuando cambia la imagen
 };
@@ -26,7 +28,7 @@ public:
     explicit Almacen(QObject *padre = nullptr);
     ~Almacen() override;
 
-    Textura imagen(const Medio &m, int lado, bool esperar);
+    Textura imagen(const Medio &m, int lado, bool esperar, bool gamaAmplia = false);
     Textura video(const QString &capa, const Medio &m, qint64 t, QSize maximo, bool esperar, bool fundir = false);
     Textura texto(const EstiloTexto &e, QSizeF lienzo, double detalle);
     // Tamaño del texto en píxeles del lienzo.
@@ -56,12 +58,15 @@ private:
     QThreadPool m_hilos;
 };
 
+// En el que se mezclan las capas. Display P3 usa la misma curva que sRGB; solo cambian sus colores primarios.
+QColorSpace espacioDeTrabajo(bool gamaAmplia);
+
 // Tamaño propio de una capa: el de su medio, el de su texto o el del lienzo.
 QSizeF tamanoNatural(const Proyecto &p, const Diapositiva &d, const Capa &c);
 // Con `lineal` devuelve el formato de Textura; sin él, una imagen común para QPainter.
 // Zonas de cada letra, palabra o renglón de un título, en fracciones de su tamaño. Las lee en orden.
 QList<QRectF> piezasTexto(const EstiloTexto &e, QSizeF lienzo, PiezaTexto pieza);
-QImage leerImagen(const QString &ruta, int lado, bool lineal = true);
+QImage leerImagen(const QString &ruta, int lado, bool lineal = true, bool gamaAmplia = false);
 // Dibuja un texto a `escala` píxeles por cada píxel de un lienzo de 1080 de alto.
 QImage pintarTexto(const EstiloTexto &e, QSizeF lienzo, double escala);
 

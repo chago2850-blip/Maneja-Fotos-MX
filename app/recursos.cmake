@@ -18,6 +18,16 @@ function(mfmx_recursos objetivo)
             "sombreadores/mezcla.frag.qsb"
     )
     qt_add_resources(${objetivo} paseweb PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/recursos" FILES "${CMAKE_SOURCE_DIR}/recursos/pase.html")
+    # El perfil de color de la pantalla en X11. Es opcional: sin él, se supone sRGB.
+    if(UNIX AND NOT APPLE AND NOT ANDROID)
+        find_path(XCB_CARPETA xcb/xcb.h)
+        find_library(XCB_BIBLIOTECA xcb)
+        if(XCB_CARPETA AND XCB_BIBLIOTECA)
+            target_compile_definitions(${objetivo} PRIVATE MFMX_XCB)
+            target_include_directories(${objetivo} PRIVATE "${XCB_CARPETA}")
+            target_link_libraries(${objetivo} PRIVATE "${XCB_BIBLIOTECA}")
+        endif()
+    endif()
     file(GLOB fuentes CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/recursos/fuentes/*.ttf")
     qt_add_resources(${objetivo} fuentes PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/recursos" FILES ${fuentes})
     qt_add_resources(${objetivo} logo PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/recursos" FILES

@@ -3,6 +3,7 @@
 
 #include "editor.h"
 
+#include <QColorSpace>
 #include <QQuickRhiItem>
 
 namespace mf {
@@ -14,6 +15,15 @@ class VistaPrevia : public QQuickRhiItem {
 public:
     explicit VistaPrevia(QQuickItem *padre = nullptr);
     QQuickRhiItemRenderer *createRenderer() override;
+    const QColorSpace &pantalla() const { return m_pantalla; }
+
+protected:
+    void itemChange(ItemChange cambio, const ItemChangeData &datos) override;
+
+private:
+    void buscarPantalla();
+    QColorSpace m_pantalla;
+    QMetaObject::Connection m_ventana;
 };
 
 } // namespace mf

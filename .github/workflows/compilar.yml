@@ -29,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y nasm meson ninja-build xvfb libgl-dev libegl-dev libopengl-dev libvulkan-dev \
-            libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
+            libxkbcommon-dev libxkbcommon-x11-0 libxcb1-dev libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
             libxcb-xinerama0 libxcb-image0 libxcb-randr0 libxcb-render-util0 libgl1-mesa-dri libfuse2 librsvg2-bin
       - uses: actions/cache/restore@v6
         id: ff

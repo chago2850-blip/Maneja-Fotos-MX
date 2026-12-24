@@ -33,6 +33,7 @@ QImage premultiplicadaLineal(const QImage &im)
         return t;
     }();
     QImage r(im.size(), QImage::Format_RGBA16FPx4_Premultiplied);
+    r.setColorSpace(im.colorSpace()); // solo por sus primarios
     for (int y = 0; y < im.height(); ++y) {
         const uchar *p = im.constScanLine(y);
         auto *q = reinterpret_cast<qfloat16 *>(r.scanLine(y));
@@ -48,7 +49,9 @@ QImage premultiplicadaLineal(const QImage &im)
 
 } // namespace
 
-QImage leerImagen(const QString &ruta, int lado, bool lineal)
+QColorSpace espacioDeTrabajo(bool gamaAmplia) { return gamaAmplia ? QColorSpace::DisplayP3 : QColorSpace::SRgb; }
+
+QImage leerImagen(const QString &ruta, int lado, bool lineal, bool gamaAmplia)
 {
     QImageReader r(ruta);
     r.setDecideFormatFromContent(true);
@@ -56,7 +59,7 @@ QImage leerImagen(const QString &ruta, int lado, bool lineal)
     const QSize t = r.size();
     if (t.isValid() && std::max(t.width(), t.height()) > lado)
         r.setScaledSize(t.scaled(lado, lado, Qt::KeepAspectRatio).expandedTo({1, 1}));
-    QImage im = esRaw(ruta) ? leerRaw(ruta, lado) : r.read();
+    QImage im = esRaw(ruta) ? leerRaw(ruta, lado, gamaAmplia) : r.read();
     if (im.isNull() && esHeif(ruta))
         im = leerHeif(ruta);
     if (im.isNull()) {
@@ -65,8 +68,10 @@ QImage leerImagen(const QString &ruta, int lado, bool lineal)
     }
     if (std::max(im.width(), im.height()) > lado)
         im = im.scaled(lado, lado, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    if (im.colorSpace().isValid() && im.colorSpace() != QColorSpace(QColorSpace::SRgb))
-        im = im.convertedToColorSpace(QColorSpace(QColorSpace::SRgb), QImage::Format_RGBA8888);
+    // Una foto sRGB se queda como está también en gama amplia: la tarjeta gráfica la convierte con más precisión.
+    if (const QColorSpace destino = espacioDeTrabajo(gamaAmplia);
+        im.colorSpace().isValid() && im.colorSpace() != QColorSpace(QColorSpace::SRgb) && im.colorSpace() != destino)
+        im = im.convertedToColorSpace(destino, QImage::Format_RGBA8888);
     const bool alfa = im.hasAlphaChannel();
     im.convertTo(alfa ? QImage::Format_RGBA8888 : QImage::Format_RGBX8888);
     return alfa && lineal ? premultiplicadaLineal(im) : im;
@@ -114,18 +119,19 @@ void Almacen::guardar(const QString &clave, const Textura &t)
     }
 }
 
-Textura Almacen::imagen(const Medio &m, int lado, bool esperar)
+Textura Almacen::imagen(const Medio &m, int lado, bool esperar, bool gamaAmplia)
 {
     // Se agrupa en potencias de dos para no releer la foto en cada cambio de tamaño.
     lado = int(std::bit_ceil(unsigned(std::clamp(lado, 128, 16384))));
-    const QString clave = m.ruta + u'@' + QString::number(lado);
+    auto claveDe = [&](int lado) { return m.ruta + u'@' + QString::number(lado) + (gamaAmplia ? u"p3" : u""); };
+    const QString clave = claveDe(lado);
     QMutexLocker l(&m_mutex);
     if (auto it = m_cache.find(clave); it != m_cache.end()) {
         it->uso = ++m_reloj;
         return it->t;
     }
-    auto cargar = [this, clave, ruta = m.ruta, lado] {
-        Textura t{leerImagen(ruta, lado), 0};
+    auto cargar = [this, clave, ruta = m.ruta, lado, gamaAmplia] {
+        Textura t{leerImagen(ruta, lado, true, gamaAmplia), 0};
         QMutexLocker l(&m_mutex);
         t.version = ++m_version;
         guardar(clave, t);
@@ -144,10 +150,10 @@ Textura Almacen::imagen(const Medio &m, int lado, bool esperar)
         });
     }
     for (int menor = lado * 2; menor <= 16384; menor *= 2)
-        if (auto it = m_cache.constFind(m.ruta + u'@' + QString::number(menor)); it != m_cache.cend())
+        if (auto it = m_cache.constFind(claveDe(menor)); it != m_cache.cend())
             return it->t;
     for (int menor = lado / 2; menor >= 128; menor /= 2)
-        if (auto it = m_cache.constFind(m.ruta + u'@' + QString::number(menor)); it != m_cache.cend())
+        if (auto it = m_cache.constFind(claveDe(menor)); it != m_cache.cend())
             return it->t;
     return {};
 }

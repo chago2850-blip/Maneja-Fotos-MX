@@ -7,6 +7,7 @@
 #include "render/exportador.h"
 #include "render/paseweb.h"
 
+#include <QColorSpace>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -535,6 +536,72 @@ int autoprueba(const QString &carpeta)
         const QByteArray b = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
         comprobar(r.bien && b.contains("\"va\":3") && b.contains("Prueba &lt;/script&gt;") && !b.contains("@VIDEO@") && b.size() > 20000,
                   QStringLiteral("pase para el navegador: %1 KB %2").arg(b.size() / 1024).arg(r.error));
+    }
+    {
+        // Una foto en Display P3 con el rojo más vivo, que sRGB no alcanza.
+        QImage foto(64, 36, QImage::Format_RGB32);
+        foto.fill(QColor(255, 0, 0));
+        foto.setColorSpace(QColorSpace(QColorSpace::DisplayP3));
+        const QString ruta = dir.filePath("p3.png");
+        foto.save(ruta);
+        Proyecto q = Proyecto::nuevo();
+        q.lienzo = lienzo;
+        Medio m;
+        m.id = nuevoId();
+        m.ruta = ruta;
+        m.tamano = foto.size();
+        q.medios = {m};
+        Capa k;
+        k.id = nuevoId();
+        k.tipo = TipoCapa::Imagen;
+        k.medio = m.id;
+        Diapositiva d;
+        d.id = nuevoId();
+        d.fondo = QColor(255, 0, 0);
+        d.capas = {k};
+        d.capas[0].escala = 0.5;
+        q.diapositivas = {d};
+        Almacen almacen;
+        Dibujante dib(superficie.get(), &almacen, lienzo);
+        auto puntos = [&] {
+            const QImage im = dib.imagen(q, 0);
+            const QColor c = im.pixelColor(im.width() / 2, im.height() / 2), f = im.pixelColor(4, 4);
+            return QList<int>{c.red(), c.green(), c.blue(), f.red(), f.green(), f.blue()};
+        };
+        auto cerca = [](const QList<int> &a, const QList<int> &b) {
+            return std::equal(a.begin(), a.end(), b.begin(), [](int x, int y) { return std::abs(x - y) <= 2; });
+        };
+        auto texto = [](const QList<int> &a) {
+            QStringList r;
+            for (int x : a)
+                r.append(QString::number(x));
+            return r.join(' ');
+        };
+        const QList<int> comun = puntos();
+        q.gamaAmplia = true;
+        const QList<int> amplia = puntos();
+        // El rojo de sRGB, escrito en Display P3, es 234 51 35.
+        comprobar(cerca(comun, {255, 0, 0, 255, 0, 0}) && cerca(amplia, {255, 0, 0, 234, 51, 35}),
+                  QStringLiteral("gama amplia: %1 / %2").arg(texto(comun), texto(amplia)));
+        // Lo mismo en la vista previa: en una pantalla sin perfil y en una de gama amplia.
+        dib.mostrarEn({});
+        const QList<int> sinPerfil = puntos();
+        dib.mostrarEn(QColorSpace(QColorSpace::DisplayP3));
+        const QList<int> enAmplia = puntos();
+        q.gamaAmplia = false;
+        const QList<int> comunEnAmplia = puntos();
+        comprobar(cerca(sinPerfil, comun) && cerca(enAmplia, amplia) && cerca(comunEnAmplia, {234, 51, 35, 234, 51, 35}),
+                  QStringLiteral("colores según la pantalla: %1 / %2 / %3").arg(texto(sinPerfil), texto(enAmplia), texto(comunEnAmplia)));
+        q.gamaAmplia = true;
+        const QString mp4 = dir.filePath("amplia.mp4");
+        AjustesVideo a;
+        a.tamano = lienzo;
+        const auto r = exportar(q, mp4, a, superficie.get(), [](double) { return true; });
+        QFile f(mp4);
+        const QByteArray b = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        const qsizetype colr = b.indexOf("colrnclx");
+        comprobar(r.bien && colr > 0 && b.mid(colr + 8, 2) == QByteArray("\0\x0c", 2),
+                  QStringLiteral("video marcado como Display P3 %1").arg(r.error));
     }
     // Una barra blanca que cruza rápido: con desenfoque de movimiento deja estela, y en el video sus cuadros se funden.
     try {

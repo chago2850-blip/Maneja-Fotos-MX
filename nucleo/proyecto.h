@@ -368,6 +368,7 @@ struct Instante {
 struct Proyecto {
     QString id;
     QSize lienzo{1920, 1080};
+    bool gamaAmplia = false; // trabaja y exporta en Display P3 en lugar de sRGB
     int cuadrosNum = 30;
     int cuadrosDen = 1;
     QList<Medio> medios;

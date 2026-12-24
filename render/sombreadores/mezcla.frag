@@ -6,7 +6,7 @@ layout(location = 0) out vec4 color;
 layout(std140, binding = 0) uniform U {
     mat4 matriz;
     vec4 zona;  // x: proporción ancho/alto, y: 1 si las texturas están de cabeza
-    vec4 datos; // x: avance 0..1, y: tipo, z: 1 si hay marca encima
+    vec4 datos; // x: avance 0..1, y: tipo, z: 1 si hay marca encima, w: ajuste a la pantalla, 1 con la tabla y 2 de Display P3 a sRGB
     vec4 medida;
     // Solo en la transición propia:
     vec4 cortina; // forma, ángulo, suavidad y repeticiones
@@ -16,6 +16,8 @@ layout(std140, binding = 0) uniform U {
 layout(binding = 1) uniform sampler2D ta;
 layout(binding = 2) uniform sampler2D tb;
 layout(binding = 3) uniform sampler2D marca; // luz lineal, con alfa premultiplicado
+
+layout(binding = 4) uniform sampler2D pantalla; // 33 cuadros en fila, uno por nivel de azul
 
 const float PI = 3.14159265;
 
@@ -166,6 +168,15 @@ vec3 aSrgb(vec3 c)
     return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
+vec3 enPantalla(vec3 c)
+{
+    const float n = 33.0;
+    vec3 q = clamp(c, 0.0, 1.0) * (n - 1.0);
+    float z = min(floor(q.b), n - 2.0);
+    vec2 p = vec2((q.r + 0.5) / (n * n), (q.g + 0.5) / n);
+    return mix(textureLod(pantalla, p + vec2(z / n, 0.0), 0.0).rgb, textureLod(pantalla, p + vec2((z + 1.0) / n, 0.0), 0.0).rgb, q.b - z);
+}
+
 void main()
 {
     int tipo = int(datos.y + 0.5);
@@ -185,5 +196,11 @@ void main()
     }
     // Un grano menor que un nivel de color, para que los degradados suaves no salgan en franjas.
     float grano = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-    color = vec4(aSrgb(c) + grano / 255.0, 1.0);
+    if (datos.w > 1.5)
+        c = vec3(dot(c, vec3(1.2249402, -0.2249402, 0.0)), dot(c, vec3(-0.0420569, 1.0420569, 0.0)),
+                 dot(c, vec3(-0.0196376, -0.0786361, 1.0982736)));
+    c = aSrgb(c);
+    if (datos.w > 0.5 && datos.w < 1.5)
+        c = enPantalla(c);
+    color = vec4(c + grano / 255.0, 1.0);
 }

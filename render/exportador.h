@@ -25,6 +25,7 @@ class Dibujante {
 public:
     Dibujante(QOffscreenSurface *superficie, Almacen *almacen, QSize tamano); // lanza std::runtime_error
     ~Dibujante();
+    void mostrarEn(const QColorSpace &perfil); // como se vería en esa pantalla; ver Compositor
     // Los datos valen hasta la llamada siguiente. `invertido`: el primer renglón es el de abajo.
     const QByteArray &cuadro(const Proyecto &p, qint64 t, bool *invertido);
     QImage imagen(const Proyecto &p, qint64 t);

@@ -83,6 +83,8 @@ Dibujante::Dibujante(QOffscreenSurface *superficie, Almacen *almacen, QSize tama
 
 Dibujante::~Dibujante() = default;
 
+void Dibujante::mostrarEn(const QColorSpace &perfil) { d->compositor->mostrarEn(perfil); }
+
 QString Dibujante::motor() const
 {
     return QStringLiteral("%1 (%2)").arg(QLatin1String(d->rhi->backendName()),
@@ -113,7 +115,9 @@ QImage Dibujante::imagen(const Proyecto &p, qint64 t)
     const QByteArray &b = cuadro(p, t, &invertido);
     const QImage im(reinterpret_cast<const uchar *>(b.constData()), d->tamano.width(), d->tamano.height(),
                     d->tamano.width() * 4, QImage::Format_RGBX8888);
-    return invertido ? im.flipped(Qt::Vertical) : im.copy();
+    QImage r = invertido ? im.flipped(Qt::Vertical) : im.copy();
+    r.setColorSpace(espacioDeTrabajo(p.gamaAmplia));
+    return r;
 }
 
 // Junta varios instantes en un cuadro. Suma en luz lineal: así un punto brillante deja una estela brillante.
@@ -167,6 +171,7 @@ static ResultadoExportacion intentar(const Proyecto &p, const QString &ruta, Aju
             throw ff::Error("El pase no tiene diapositivas");
         ajustes.cuadrosNum = p.cuadrosNum;
         ajustes.cuadrosDen = p.cuadrosDen;
+        ajustes.gamaAmplia = p.gamaAmplia;
         Almacen almacen;
         Dibujante dibujante(superficie, &almacen, ajustes.tamano);
         r.motor = dibujante.motor();
@@ -280,8 +285,7 @@ ResultadoExportacion exportarImagenes(const Proyecto &p, const QString &ruta, co
         // Entrega cada imagen ya codificada. Devuelve falso si se canceló.
         auto todas = [&](const std::function<bool(const QString &, const QByteArray &)> &guardar) {
             for (int i = 0; i < n; ++i) {
-                QImage im = dibujante.imagen(p, p.momentoDe(i));
-                im.setColorSpace(QColorSpace(QColorSpace::SRgb));
+                const QImage im = dibujante.imagen(p, p.momentoDe(i));
                 QBuffer b;
                 b.open(QIODevice::WriteOnly);
                 QImageWriter w(&b, ajustes.formato.toLatin1());

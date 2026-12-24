@@ -29,6 +29,14 @@ public:
 
     // El tamaño del resultado es el de `destino`. Debe llamarse dentro de un cuadro de QRhi.
     void componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QRhiRenderTarget *destino);
+    // Solo para dibujar en una ventana: ajusta los colores al perfil de esa pantalla; si no tiene, a sRGB.
+    // Sin llamarla, el resultado queda en el espacio de color del proyecto.
+    void mostrarEn(const QColorSpace &perfil)
+    {
+        m_pantallaCambio |= !m_enPantalla || perfil != m_pantalla;
+        m_enPantalla = true;
+        m_pantalla = perfil;
+    }
     // Verdadero si en el último cuadro faltó alguna imagen por cargar.
     bool incompleto() const { return m_incompleto; }
     // Verdadero si la tarjeta gráfica rechazó un sombreador: el cuadro saldría negro.
@@ -79,6 +87,7 @@ private:
     std::vector<Paso> capas(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, qint64 t, QSizeF lienzo);
     std::vector<Dibujo> capa(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, const Capa &c, qint64 t,
                              QSizeF lienzo);
+    void ajustarPantalla(QRhiResourceUpdateBatch *u, bool gamaAmplia);
     void crearLienzo(int i, QSize tamano);
     QRhiShaderResourceBindings *enlazarFondo(int lienzo);
     const QList<QRectF> &piezas(const QString &id, const EstiloTexto &e, PiezaTexto pieza, QSizeF lienzo);
@@ -111,7 +120,10 @@ private:
     std::unique_ptr<QRhiRenderPassDescriptor> m_paseLienzo, m_paseConserva, m_paseFinal;
     std::unique_ptr<QRhiShaderResourceBindings> m_enlacesCapa;
     std::map<std::vector<int>, std::unique_ptr<QRhiShaderResourceBindings>> m_enlacesLienzos;
-    std::unique_ptr<QRhiTexture> m_vacia;
+    std::unique_ptr<QRhiTexture> m_vacia, m_tablaPantalla;
+    QColorSpace m_pantalla;
+    bool m_enPantalla = false, m_pantallaCambio = true, m_tablaAmplia = false;
+    int m_ajuste = 0; // 0: ninguno, 1: con la tabla, 2: de Display P3 a sRGB
     std::unique_ptr<QRhiGraphicsPipeline> m_dibujoCapa, m_dibujoFusion, m_dibujoMezcla;
     std::unordered_map<std::string, Subida> m_subidas;
     std::vector<char> m_cola;

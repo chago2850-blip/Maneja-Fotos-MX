@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "compositor.h"
 
+#include <QFloat16>
+#include <QRgbaFloat>
 #include <QFile>
 #include <QMatrix4x4>
 #include <QVarLengthArray>
@@ -10,6 +12,9 @@
 #include <cstring>
 
 namespace mf {
+
+constexpr int conPantalla = -1; // en enlazar(): la tabla de colores de la pantalla
+constexpr int pasosTabla = 33;
 
 const std::vector<TipoTransicion> &transiciones()
 {
@@ -74,6 +79,10 @@ void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTa
         m_uniformes->create();
         m_vacia.reset(m_rhi->newTexture(QRhiTexture::RGBA8, {1, 1}));
         m_vacia->create();
+        m_tablaPantalla.reset(m_rhi->newTexture(m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F) ? QRhiTexture::RGBA16F
+                                                                                                    : QRhiTexture::RGBA8,
+                                                {pasosTabla * pasosTabla, pasosTabla}));
+        m_tablaPantalla->create();
     }
 
     if (!m_lienzos[0].textura || m_lienzos[0].textura->pixelSize() != tamano || niveles != m_niveles) {
@@ -122,10 +131,43 @@ void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTa
     if (!m_dibujoMezcla || !m_paseFinal->isCompatible(destino->renderPassDescriptor())) {
         m_dibujoMezcla.reset();
         m_paseFinal.reset(destino->renderPassDescriptor()->newCompatibleRenderPassDescriptor());
-        m_dibujoMezcla = tuberia("mezcla.frag", enlazar({0, 1, 0}), m_paseFinal.get(), false);
+        m_dibujoMezcla = tuberia("mezcla.frag", enlazar({0, 1, 0, conPantalla}), m_paseFinal.get(), false);
     }
     if (!m_dibujoFusion)
         m_dibujoFusion = tuberia("fusion.frag", enlazar({0, 0, 0}), m_paseLienzo.get(), false);
+}
+
+// De los colores del pase a los de la pantalla: una tabla de rojo y azul a lo ancho y verde a lo alto.
+void Compositor::ajustarPantalla(QRhiResourceUpdateBatch *u, bool gamaAmplia)
+{
+    if (!m_pantallaCambio && gamaAmplia == m_tablaAmplia)
+        return;
+    m_pantallaCambio = false;
+    m_tablaAmplia = gamaAmplia;
+    const QColorSpace origen = espacioDeTrabajo(gamaAmplia);
+    // Sin perfil, lo normal es que la pantalla muestre sRGB.
+    const QColorSpace pantalla = m_pantalla.isValidTarget() ? m_pantalla : QColorSpace(QColorSpace::SRgb);
+    m_ajuste = !m_enPantalla || pantalla == origen ? 0 : pantalla == QColorSpace(QColorSpace::SRgb) ? 2 : 1;
+    if (m_ajuste != 1)
+        return;
+    const QColorTransform cambio = origen.transformationToColorSpace(pantalla);
+    constexpr int n = pasosTabla;
+    const bool flotante = m_tablaPantalla->format() == QRhiTexture::RGBA16F;
+    QByteArray b(n * n * n * (flotante ? 8 : 4), Qt::Uninitialized);
+    auto *f = reinterpret_cast<qfloat16 *>(b.data());
+    auto *c = reinterpret_cast<uchar *>(b.data());
+    for (int g = 0; g < n; ++g)
+        for (int z = 0; z < n; ++z)
+            for (int r = 0; r < n; ++r) {
+                const QRgbaFloat32 q = cambio.map(QRgbaFloat32{float(r) / (n - 1), float(g) / (n - 1), float(z) / (n - 1), 1.f});
+                for (float v : {q.r, q.g, q.b, 1.f}) {
+                    if (flotante)
+                        *f++ = qfloat16(v);
+                    else
+                        *c++ = uchar(std::lround(std::clamp(v, 0.f, 1.f) * 255));
+                }
+            }
+    u->uploadTexture(m_tablaPantalla.get(), QRhiTextureUploadDescription({0, 0, QRhiTextureSubresourceUploadDescription(b)}));
 }
 
 void Compositor::crearLienzo(int i, QSize tamano)
@@ -158,11 +200,11 @@ QRhiShaderResourceBindings *Compositor::enlazar(std::initializer_list<int> lienz
     auto &e = m_enlacesLienzos[lienzos];
     if (!e) {
         using E = QRhiShaderResourceBinding;
-        QVarLengthArray<E, 4> lista{E::uniformBufferWithDynamicOffset(0, E::VertexStage | E::FragmentStage,
+        QVarLengthArray<E, 5> lista{E::uniformBufferWithDynamicOffset(0, E::VertexStage | E::FragmentStage,
                                                                       m_uniformes.get(), sizeof(Datos))};
         int n = 1;
         for (int i : lienzos)
-            lista.append(E::sampledTexture(n++, E::FragmentStage, m_lienzos[i].textura.get(), m_directo.get()));
+            lista.append(E::sampledTexture(n++, E::FragmentStage, i == conPantalla ? m_tablaPantalla.get() : m_lienzos[i].textura.get(), m_directo.get()));
         e.reset(m_rhi->newShaderResourceBindings());
         e->setBindings(lista.cbegin(), lista.cend());
         e->create();
@@ -236,9 +278,14 @@ static void poner(float (&v)[4], double a, double b, double c, double d)
     v[3] = float(d);
 }
 
-static void ponerColor(float (&v)[4], const QColor &c)
+// Los colores se eligen en sRGB; en gama amplia los mismos se escriben con otros números.
+static void ponerColor(float (&v)[4], const QColor &c, bool gamaAmplia)
 {
-    poner(v, lineal(c.redF()), lineal(c.greenF()), lineal(c.blueF()), c.alphaF());
+    const float r = lineal(c.redF()), g = lineal(c.greenF()), b = lineal(c.blueF());
+    if (gamaAmplia)
+        poner(v, 0.8224621f * r + 0.1775380f * g, 0.0331941f * r + 0.9668058f * g, 0.0170827f * r + 0.0723974f * g + 0.9105199f * b, c.alphaF());
+    else
+        poner(v, r, g, b, c.alphaF());
 }
 
 const QList<QRectF> &Compositor::piezas(const QString &id, const EstiloTexto &e, PiezaTexto pieza, QSizeF lienzo)
@@ -283,8 +330,8 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
                                      c.mezclarCuadros && std::abs(c.velocidad * c.ritmo.en(t)) < 1);
             clave = c.id;
         } else {
-            tex = m_almacen->imagen(*m, int(std::max(completo.width(), completo.height())), m_esperar);
-            clave = m->id + u'@' + QString::number(tex.imagen.width());
+            tex = m_almacen->imagen(*m, int(std::max(completo.width(), completo.height())), m_esperar, p.gamaAmplia);
+            clave = m->id + u'@' + QString::number(tex.imagen.width()) + (p.gamaAmplia ? u"p3" : u"");
         }
     }
     QRhiShaderResourceBindings *enlaces = m_enlacesCapa.get();
@@ -304,7 +351,8 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         enlaces = s->enlaces.get();
         recortada = s->lineal;
         const QSize puntos = s->textura->pixelSize();
-        poner(x.textura, puntos.width(), puntos.height(), 0, 0);
+        poner(x.textura, puntos.width(), puntos.height(),
+              p.gamaAmplia && tex.imagen.colorSpace().primaries() != QColorSpace::Primaries::DciP3D65, 0);
     }
 
     QMatrix4x4 orto = m_rhi->clipSpaceCorrMatrix();
@@ -330,8 +378,8 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
           brillo != 0 || contraste != 0 || saturacion != 0 || temperatura != 0 || tinte != 0 || vineta != 0
               || rojo != 0 || verde != 0 || azul != 0 || mapa != 0);
     poner(x.canales, rojo, verde, azul, c.tipo == TipoCapa::Color ? 0 : std::clamp(a.separacion.en(t), 0.0, 1.0) * 0.03);
-    ponerColor(x.mapa1, a.mapaOscuro);
-    ponerColor(x.mapa2, a.mapaClaro);
+    ponerColor(x.mapa1, a.mapaOscuro, p.gamaAmplia);
+    ponerColor(x.mapa2, a.mapaClaro, p.gamaAmplia);
     x.mapa1[3] = float(mapa);
     poner(x.pieza, 0, 0, 1, 1);
     poner(x.medida, 0, 0, base.width(), base.height());
@@ -342,7 +390,10 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
     const bool conClave = conMedio && c.clave.activa;
     if (conClave) {
         // El color se compara por su tono, sin la claridad, para que las sombras del fondo también desaparezcan.
-        const QColor k = c.clave.color.toRgb();
+        float w[4];
+        ponerColor(w, c.clave.color.toRgb(), p.gamaAmplia);
+        auto curva = [](float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1 / 2.4f) - 0.055f; };
+        const QColor k = QColor::fromRgbF(std::min(1.f, curva(w[0])), std::min(1.f, curva(w[1])), std::min(1.f, curva(w[2])));
         const double luz = 0.299 * k.redF() + 0.587 * k.greenF() + 0.114 * k.blueF();
         poner(x.color1, (k.blueF() - luz) * 0.564, (k.redF() - luz) * 0.713, c.clave.alcance * 0.4, 0.01 + c.clave.suavidad * 0.3);
         x.relleno[0] = 1;
@@ -363,11 +414,11 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
     }
     poner(x.tono, brillo, contraste, saturacion, temperatura);
     poner(x.efecto, tinte, vineta, radio, enfoque);
-    ponerColor(x.borde, c.silueta.colorBorde);
+    ponerColor(x.borde, c.silueta.colorBorde, p.gamaAmplia);
     if (c.tipo == TipoCapa::Color) {
         const double g = qDegreesToRadians(c.relleno.angulo);
-        auto premultiplicado = [](float (&v)[4], const QColor &q) {
-            ponerColor(v, q);
+        auto premultiplicado = [&p](float (&v)[4], const QColor &q) {
+            ponerColor(v, q, p.gamaAmplia);
             for (int i = 0; i < 3; ++i)
                 v[i] *= v[3];
         };
@@ -495,6 +546,7 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
         });
     });
     preparar(u, tamano, destino, niveles);
+    ajustarPantalla(u, p.gamaAmplia);
 
     std::vector<Paso> pasos[2];
     if (ahora.a >= 0)
@@ -509,6 +561,7 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
     f.datos[0] = float(ahora.avance);
     f.datos[1] = ahora.b >= 0 ? float(numeroDe(p.diapositivas[ahora.b].transicion.tipo)) : 0.f;
     f.datos[2] = marca.empty() ? 0.f : 1.f;
+    f.datos[3] = float(m_ajuste);
     if (f.datos[1] == 7.f) {
         const TransicionPropia y = p.diapositivas[ahora.b].transicion.propia.value_or(TransicionPropia());
         poner(f.tono, int(y.cortina), qDegreesToRadians(y.angulo), y.suavidad, y.repetir);
@@ -545,7 +598,8 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
     for (int k = 0; k < 2; ++k) {
         if (indices[k] < 0)
             continue;
-        const QColor fondo = p.diapositivas[indices[k]].fondo;
+        float fondo[4];
+        ponerColor(fondo, p.diapositivas[indices[k]].fondo, p.gamaAmplia);
         bool abierto = false, limpio = false;
         auto pase = [&](QRhiRenderTarget *en, const QColor &color, QRhiGraphicsPipeline *g) {
             if (abierto)
@@ -560,8 +614,7 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
             if (limpio)
                 pase(m_lienzos[lienzos[k]].conserva.get(), Qt::black, m_dibujoCapa.get());
             else
-                pase(m_lienzos[lienzos[k]].destino.get(),
-                     QColor::fromRgbF(lineal(fondo.redF()), lineal(fondo.greenF()), lineal(fondo.blueF())), m_dibujoCapa.get());
+                pase(m_lienzos[lienzos[k]].destino.get(), QColor::fromRgbF(fondo[0], fondo[1], fondo[2]), m_dibujoCapa.get());
             limpio = true;
         };
         bool enLienzo = false;
@@ -612,7 +665,7 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
     if (ahora.a >= 0) {
         cb->setGraphicsPipeline(m_dibujoMezcla.get());
         cb->setViewport(ventana);
-        dibujar(enlazar({lienzos[0], lienzos[1], marca.empty() ? lienzos[0] : 3}), enFinal);
+        dibujar(enlazar({lienzos[0], lienzos[1], marca.empty() ? lienzos[0] : 3, conPantalla}), enFinal);
     }
     cb->endPass();
     depurar();

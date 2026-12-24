@@ -15,7 +15,7 @@ layout(std140, binding = 0) uniform U {
     vec4 color1;  // lineal, alfa; en una textura con clave de color: tono (Cb, Cr), alcance y suavidad
     vec4 color2;
     vec4 relleno; // x: tipo (en una textura, 1 si hay clave de color), yz: dirección
-    vec4 textura; // xy: tamaño en puntos
+    vec4 textura; // xy: tamaño en puntos, z: 1 si hay que pasarla de sRGB a Display P3
     vec4 canales; // rojo, verde, azul y cuánto se separan
     vec4 mapa1;   // color de las sombras y fuerza del mapa de degradado
     vec4 mapa2;   // color de las luces
@@ -34,11 +34,18 @@ vec3 aSrgb(vec3 c)
     return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
-vec4 leer(vec2 p)
+// Lo leído de la imagen, en luz lineal y con los colores primarios del proyecto.
+vec4 interpretar(vec4 c)
 {
-    vec4 c = texture(imagen, p);
-    return datos.y > 0.5 ? vec4(aLineal(c.rgb), 1.0) : c;
+    if (datos.y > 0.5)
+        c = vec4(aLineal(c.rgb), 1.0);
+    if (textura.z > 0.5)
+        c.rgb = vec3(dot(c.rgb, vec3(0.8224621, 0.1775380, 0.0)), dot(c.rgb, vec3(0.0331941, 0.9668058, 0.0)),
+                     dot(c.rgb, vec3(0.0170827, 0.0723974, 0.9105199)));
+    return c;
 }
+
+vec4 leer(vec2 p) { return interpretar(texture(imagen, p)); }
 
 // Disco de muestras en espiral con peso de campana; el nivel de detalle cubre el espacio entre ellas.
 vec4 desenfocar(vec2 centro, float radio)
@@ -59,7 +66,7 @@ vec4 desenfocar(vec2 centro, float radio)
         if (medida.x > 0.0 && (min(q.x, q.y) < 0.0 || max(q.x, q.y) > 1.0))
             continue;
         vec4 c = textureLod(imagen, zona.xy + clamp(q, 0.0, 1.0) * zona.zw, nivel);
-        s += (datos.y > 0.5 ? vec4(aLineal(c.rgb), 1.0) : c) * peso;
+        s += interpretar(c) * peso;
     }
     return s / suma;
 }

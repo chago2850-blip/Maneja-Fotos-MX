@@ -2389,6 +2389,15 @@ void Editor::cambiarLienzo(int ancho, int alto)
     cambiado();
 }
 
+void Editor::cambiarGama(bool amplia)
+{
+    if (amplia == m_p.gamaAmplia)
+        return;
+    tocar();
+    m_p.gamaAmplia = amplia;
+    cambiado();
+}
+
 void Editor::cambiarCuadros(int num, int den)
 {
     if (num < 1 || den < 1)
