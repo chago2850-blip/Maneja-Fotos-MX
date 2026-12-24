@@ -27,6 +27,7 @@ private:
         Animable curva = 1.0;
         double atenuar = 0;
         double velocidad = 1;
+        Animable ritmo = 1.0; // cambia la velocidad; con el video casi detenido no hay sonido
         std::unique_ptr<LectorAudio> lector;
         std::unique_ptr<Estirador> estirador; // si la velocidad no es la normal
         bool falla = false;

@@ -3,6 +3,7 @@
 
 #include "lectores.h"
 
+#include <functional>
 #include <vector>
 
 namespace mf {
@@ -13,19 +14,20 @@ class Estirador {
 public:
     // `entrada` es la muestra del archivo donde empieza; `velocidad` 2 dura la mitad.
     Estirador(LectorAudio *lector, qint64 entrada, double velocidad);
+    // `lugar` dice qué muestra del archivo toca en cada muestra de salida; sirve para velocidades que cambian.
+    Estirador(LectorAudio *lector, std::function<qint64(qint64)> lugar);
     // Muestras estéreo contadas desde `entrada`, ya con la velocidad nueva.
     void leer(qint64 desde, int n, float *salida);
 
 private:
     const float *pedir(qint64 desde, int n); // muestras del archivo, desde la memoria si se puede
     void trozo(qint64 k);                    // deja listo m_salto muestras a partir de k * m_salto
-    qint64 lugar(qint64 k) const { return m_entrada + qint64(double(k) * salto * m_velocidad); }
+    qint64 lugar(qint64 k) const { return m_lugar(k * salto); }
 
     static constexpr int salto = 1024;   // 21 ms; cada trozo mide el doble
     static constexpr int busqueda = 512; // cuánto se puede mover un trozo a cada lado
     LectorAudio *m_lector;
-    qint64 m_entrada;
-    double m_velocidad;
+    std::function<qint64(qint64)> m_lugar;
     qint64 m_hecho = -1;                 // último trozo calculado
     qint64 m_previo = 0;                 // de dónde se tomó, en el archivo
     std::vector<float> m_listo;

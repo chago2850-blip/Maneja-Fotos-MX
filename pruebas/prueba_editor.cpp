@@ -288,6 +288,30 @@ private slots:
             QVERIFY(t.toMap()["id"] != id);
     }
 
+    void reglasYColorPorCanal()
+    {
+        Editor e(nullptr);
+        e.importar({m_fotos[0]});
+        QVERIFY(esperarImportacion(e, 1));
+        QCOMPARE(e.listaReglas().size(), cuantasReglas);
+        QCOMPARE(e.listaOrdenes().size(), cuantosOrdenes);
+        e.agregarRegla(2);
+        e.cambiarRegla(0, 0.9, 1.5);
+        QCOMPARE(e.capa()["reglas"].toList()[0].toMap()["fuerza"].toDouble(), 0.9);
+        e.cambiarRegla(5, 1, 1);
+        e.quitarRegla(0);
+        QVERIFY(e.capa()["reglas"].toList().isEmpty());
+        e.cambiarCapa("rojo", -0.4);
+        e.cambiarCapa("mapa", 0.5);
+        e.cambiarCapa("columnas", 200);
+        QCOMPARE(e.capa()["rojo"].toDouble(), -0.4);
+        QCOMPARE(e.capa()["columnas"].toInt(), maximoCortes);
+        e.cambiarCapa("sinAjustes", true);
+        QCOMPARE(e.capa()["mapa"].toDouble(), 0.0);
+        e.congelarVideo(1); // una foto no se congela
+        QCOMPARE(e.capa()["ritmo"].toDouble(), 1.0);
+    }
+
     void filaDeExportaciones()
     {
         Editor e(nullptr);

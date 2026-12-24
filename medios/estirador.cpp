@@ -8,7 +8,12 @@
 namespace mf {
 
 Estirador::Estirador(LectorAudio *lector, qint64 entrada, double velocidad)
-    : m_lector(lector), m_entrada(entrada), m_velocidad(velocidad), m_listo(size_t(salto) * 2)
+    : Estirador(lector, [=](qint64 n) { return entrada + qint64(double(n) * velocidad); })
+{
+}
+
+Estirador::Estirador(LectorAudio *lector, std::function<qint64(qint64)> lugar)
+    : m_lector(lector), m_lugar(std::move(lugar)), m_listo(size_t(salto) * 2)
 {
 }
 

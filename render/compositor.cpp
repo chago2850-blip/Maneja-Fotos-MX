@@ -274,7 +274,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         const QSizeF visto = tamanoBase(c, natural, lienzo) * std::max(0.01, d.escalaMaxima(c));
         const QSizeF completo(visto.width() / c.recorte.width(), visto.height() / c.recorte.height());
         if (c.tipo == TipoCapa::Video) {
-            qint64 tm = c.entrada + qint64(double(t) * c.velocidad);
+            qint64 tm = c.momentoDeVideo(t);
             const qint64 fin = c.salida > 0 ? std::min(c.salida, m->duracion) : m->duracion;
             tm = std::clamp<qint64>(tm, 0, std::max<qint64>(0, fin - 1)); // al terminar, se queda el último cuadro
             tex = m_almacen->video(c.id, *m, tm, completo.toSize().expandedTo({2, 2}), m_esperar);
@@ -317,13 +317,20 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
     const Ajustes &a = c.ajustes;
     const double brillo = a.brillo.en(t), contraste = a.contraste.en(t), saturacion = a.saturacion.en(t),
                  enfoque = c.tipo == TipoCapa::Color ? 0 : std::clamp(a.enfoque.en(t), 0.0, 1.0),
+                 rojo = a.rojo.en(t), verde = a.verde.en(t), azul = a.azul.en(t), mapa = std::clamp(a.mapa.en(t), 0.0, 1.0),
                  temperatura = a.temperatura.en(t), tinte = a.tinte.en(t), vineta = std::clamp(a.vineta.en(t), 0.0, 1.0);
     const double radio = c.tipo == TipoCapa::Color ? 0 : std::clamp(a.desenfoque.en(t), 0.0, 1.0) * 0.08 * alto;
     const double lado = std::min(base.width(), base.height()) / 2;
 
     poner(x.zona, z.x(), z.y(), z.width(), z.height());
     poner(x.datos, opacidad, recortada || ajuste ? 0 : 1, c.tipo == TipoCapa::Color ? 1 : ajuste ? 3 : 0,
-          brillo != 0 || contraste != 0 || saturacion != 0 || temperatura != 0 || tinte != 0 || vineta != 0);
+          brillo != 0 || contraste != 0 || saturacion != 0 || temperatura != 0 || tinte != 0 || vineta != 0
+              || rojo != 0 || verde != 0 || azul != 0 || mapa != 0);
+    poner(x.canales, rojo, verde, azul, c.tipo == TipoCapa::Color ? 0 : std::clamp(a.separacion.en(t), 0.0, 1.0) * 0.03);
+    ponerColor(x.mapa1, a.mapaOscuro);
+    ponerColor(x.mapa2, a.mapaClaro);
+    x.mapa1[3] = float(mapa);
+    poner(x.pieza, 0, 0, 1, 1);
     poner(x.medida, 0, 0, base.width(), base.height());
     if (conSilueta)
         poner(x.forma, int(c.silueta.forma), c.silueta.esquinas * lado, c.silueta.suavizado * lado, c.silueta.borde * alto);
@@ -365,15 +372,23 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
         premultiplicado(x.color2, c.relleno.color2);
         poner(x.relleno, c.relleno.tipo, std::cos(g), std::sin(g), 0);
     }
-    if (c.tipo == TipoCapa::Texto && c.animaTexto.activa()) {
-        const QList<QRectF> &zonas = piezas(c.id, estilo, c.animaTexto.pieza, lienzo);
+    if (!ajuste && c.animaTexto.activa()) {
+        const bool esTexto = c.tipo == TipoCapa::Texto;
+        const QList<QRectF> zonas = esTexto ? piezas(c.id, estilo, c.animaTexto.pieza, lienzo)
+                                            : cuadricula(c.animaTexto.columnas, c.animaTexto.filas);
+        const QList<double> turnos = turnosDePiezas(c.animaTexto.orden, zonas);
         std::vector<EstadoPieza> estados;
         for (int i = 0; i < zonas.size(); ++i)
-            estados.push_back(estadoDePieza(c.animaTexto, i, int(zonas.size()), t, d.duracion));
+            estados.push_back(estadoDePieza(c.animaTexto, turnos[i], int(zonas.size()), t, d.duracion));
         // En reposo el título se dibuja entero, sin cortes entre letras.
         if (std::any_of(estados.begin(), estados.end(), [](const EstadoPieza &e) { return e != EstadoPieza(); })) {
             const QTransform entera = transformar(d, c, t, natural, lienzo);
-            const double renglon = c.texto.tamano * alto;
+            const double renglon = esTexto ? c.texto.tamano * alto : base.height() / c.animaTexto.filas;
+            // La sombra va completándose conforme las piezas llegan a su lugar.
+            if (!r.empty()) {
+                const auto listas = std::count(estados.begin(), estados.end(), EstadoPieza());
+                reinterpret_cast<Datos *>(m_cola.data() + r.front().desplazamiento)->datos[0] *= float(listas) / float(estados.size());
+            }
             for (int i = 0; i < zonas.size(); ++i) {
                 const EstadoPieza &e = estados[size_t(i)];
                 if (e.opacidad <= 0 || e.escala <= 0)
@@ -388,8 +403,8 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
                 Datos y = x;
                 const QMatrix4x4 mp = orto * QMatrix4x4(local * entera);
                 std::memcpy(y.matriz, mp.constData(), sizeof y.matriz);
-                poner(y.zona, q.x(), q.y(), q.width(), q.height());
-                poner(y.medida, 0, 0, px.width(), px.height());
+                poner(y.pieza, q.x(), q.y(), q.width(), q.height());
+                y.medida[0] = y.medida[1] = 0;
                 y.datos[0] = float(opacidad * e.opacidad);
                 r.push_back({enlaces, escribir(y)});
             }

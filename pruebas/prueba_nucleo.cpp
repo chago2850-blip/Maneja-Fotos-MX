@@ -213,6 +213,70 @@ private slots:
         }
     }
 
+    void ritmoVariable()
+    {
+        Capa k;
+        k.entrada = baseTiempo;
+        k.velocidad = 2;
+        QCOMPARE(k.momentoDeVideo(3 * baseTiempo), 7 * baseTiempo);
+        QCOMPARE(k.duracionVideo(11 * baseTiempo), 5 * baseTiempo);
+        // Un segundo normal, uno congelado y luego sigue.
+        k.velocidad = 1;
+        k.ritmo = Animable(QList<Clave>{{0, 1, Curva::Escalon}, {baseTiempo, 0, Curva::Escalon}, {2 * baseTiempo, 1}});
+        auto cerca = [](qint64 a, qint64 b) { return std::abs(a - b) < 20; };
+        QVERIFY(cerca(k.momentoDeVideo(baseTiempo), 2 * baseTiempo));
+        QVERIFY(cerca(k.momentoDeVideo(baseTiempo * 3 / 2), 2 * baseTiempo));
+        QVERIFY(cerca(k.momentoDeVideo(3 * baseTiempo), 3 * baseTiempo));
+        QVERIFY(cerca(k.duracionVideo(5 * baseTiempo), 5 * baseTiempo));
+        // Una aceleración pareja de 0 a 2 recorre lo mismo que ir a 1. Nunca retrocede.
+        k.ritmo = Animable(QList<Clave>{{0, 0, Curva::Lineal}, {4 * baseTiempo, 2}});
+        QVERIFY(cerca(k.momentoDeVideo(4 * baseTiempo), 5 * baseTiempo));
+        qint64 previo = 0;
+        for (qint64 t = 0; t < 5 * baseTiempo; t += 1500) {
+            QVERIFY(k.momentoDeVideo(t) >= previo);
+            previo = k.momentoDeVideo(t);
+        }
+    }
+
+    void piezasYReglas()
+    {
+        const QList<QRectF> z = cuadricula(5, 4);
+        QCOMPARE(z.size(), 20);
+        for (int o = 0; o < cuantosOrdenes; ++o) {
+            const QList<double> t = turnosDePiezas(OrdenPiezas(o), z);
+            QCOMPARE(*std::min_element(t.begin(), t.end()), 0.0);
+            QCOMPARE(*std::max_element(t.begin(), t.end()), 1.0);
+            QCOMPARE(t, turnosDePiezas(OrdenPiezas(o), z));
+        }
+        QCOMPARE(turnosDePiezas(OrdenPiezas::Azar, {QRectF(0, 0, 1, 1)}), QList<double>{0});
+
+        const EstadoRegla nada = estadoDeReglas({}, 12345);
+        QVERIFY(nada.x == 0 && nada.y == 0 && nada.giro == 0 && nada.escala == 1 && nada.opacidad == 1);
+        QCOMPARE(estadoDeReglas({{Regla::Girar, 1, 1}}, baseTiempo / 4).giro, 90.0);
+        QVERIFY(std::abs(estadoDeReglas({{Regla::Parpadear, 1, 1}}, baseTiempo / 2).opacidad) < 1e-9);
+
+        Proyecto p;
+        Diapositiva d;
+        Capa k;
+        k.id = "k";
+        k.reglas = {{Regla::Latir, 0.7, 2}, {Regla::Temblar, 0.2, 0.5}};
+        k.ajustes.rojo = -0.5;
+        k.ajustes.mapa = 0.8;
+        k.ajustes.mapaClaro = Qt::yellow;
+        k.ajustes.separacion.animar(0, 1, baseTiempo);
+        k.ritmo.animar(1, 0, baseTiempo);
+        k.animaTexto.entra = MovimientoTexto::Girar;
+        k.animaTexto.columnas = 9;
+        k.animaTexto.orden = OrdenPiezas::Azar;
+        d.capas = {k};
+        p.diapositivas = {d};
+        const auto leido = Proyecto::deJson(p.aJson(), {}, nullptr);
+        QVERIFY(leido);
+        Capa r = leido->diapositivas[0].capas[0];
+        r.extra = {};
+        QCOMPARE(r, k);
+    }
+
     void textosAutomaticos()
     {
         Proyecto p = pase({3, 3, 3});
@@ -454,13 +518,13 @@ private slots:
         for (int m = 1; m < cuantosMovimientosTexto; ++m) {
             a.entra = a.sale = MovimientoTexto(m);
             for (int i = 0; i < 10; ++i) {
-                QCOMPARE(estadoDePieza(a, i, 10, 0, dura).opacidad, 0.0);
-                QCOMPARE(estadoDePieza(a, i, 10, baseTiempo, dura), EstadoPieza());
-                QCOMPARE(estadoDePieza(a, i, 10, 4 * baseTiempo, dura), EstadoPieza());
-                QCOMPARE(estadoDePieza(a, i, 10, dura, dura).opacidad, 0.0);
+                QCOMPARE(estadoDePieza(a, i / 9.0, 10, 0, dura).opacidad, 0.0);
+                QCOMPARE(estadoDePieza(a, i / 9.0, 10, baseTiempo, dura), EstadoPieza());
+                QCOMPARE(estadoDePieza(a, i / 9.0, 10, 4 * baseTiempo, dura), EstadoPieza());
+                QCOMPARE(estadoDePieza(a, i / 9.0, 10, dura, dura).opacidad, 0.0);
             }
             // La primera letra va por delante de la última.
-            QVERIFY(estadoDePieza(a, 0, 10, baseTiempo / 2, dura).opacidad > estadoDePieza(a, 9, 10, baseTiempo / 2, dura).opacidad);
+            QVERIFY(estadoDePieza(a, 0, 10, baseTiempo / 2, dura).opacidad > estadoDePieza(a, 1, 10, baseTiempo / 2, dura).opacidad);
         }
     }
 

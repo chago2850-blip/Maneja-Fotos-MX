@@ -41,6 +41,8 @@ public:
 
     // Con `curva`, pasa por las claves doblando con suavidad, sin esquinas.
     double en(qint64 t, bool curva = false) const;
+    // Área bajo la curva desde cero, en unidades de tiempo; los valores negativos cuentan como cero.
+    double integral(qint64 t) const;
     double maximo() const;
     bool animado() const { return m_claves.size() > 1; }
     const QList<Clave> &claves() const { return m_claves; }
@@ -100,11 +102,17 @@ struct EstiloTexto {
 enum class MovimientoTexto { Ninguno, Aparecer, Subir, Bajar, Lateral, Crecer, Girar, Escribir };
 constexpr int cuantosMovimientosTexto = 8;
 enum class PiezaTexto { Letra, Palabra, Renglon };
+enum class OrdenPiezas { Seguido, Reves, Azar, Centro, Diagonal };
+constexpr int cuantosOrdenes = 5;
+constexpr int maximoCortes = 20;
 
 struct AnimacionTexto {
     MovimientoTexto entra = MovimientoTexto::Ninguno, sale = MovimientoTexto::Ninguno;
     PiezaTexto pieza = PiezaTexto::Letra;
     qint64 duraEntrada = baseTiempo * 3 / 2, duraSalida = baseTiempo;
+    // Una imagen se corta en una cuadrícula; un título, en letras, palabras o renglones.
+    int columnas = 6, filas = 4;
+    OrdenPiezas orden = OrdenPiezas::Seguido;
     bool activa() const { return entra != MovimientoTexto::Ninguno || sale != MovimientoTexto::Ninguno; }
     bool operator==(const AnimacionTexto &) const = default;
 };
@@ -114,7 +122,26 @@ struct EstadoPieza {
     double opacidad = 1, dx = 0, dy = 0, escala = 1, giro = 0; // dx y dy, en alturas de renglón
     bool operator==(const EstadoPieza &) const = default;
 };
-EstadoPieza estadoDePieza(const AnimacionTexto &a, int i, int total, qint64 t, qint64 duracion);
+// `turno` dice cuándo se mueve, de 0, la primera, a 1, la última.
+EstadoPieza estadoDePieza(const AnimacionTexto &a, double turno, int total, qint64 t, qint64 duracion);
+// El turno de cada pieza. Las zonas van en fracciones de la capa.
+QList<double> turnosDePiezas(OrdenPiezas orden, const QList<QRectF> &zonas);
+QList<QRectF> cuadricula(int columnas, int filas);
+
+// Movimiento por regla: se repite solo, sin marcas, y se suma al de la capa.
+enum class Regla { Flotar, Vaiven, Mecer, Latir, Girar, Temblar, Parpadear };
+constexpr int cuantasReglas = 7;
+struct Modificador {
+    Regla regla = Regla::Flotar;
+    double fuerza = 0.3; // de 0 a 1
+    double ritmo = 0.5;  // veces por segundo; en el giro, vueltas
+    bool operator==(const Modificador &) const = default;
+};
+struct EstadoRegla {
+    double x = 0, y = 0, giro = 0, escala = 1, opacidad = 1; // x e y, en fracciones de la altura del lienzo
+};
+EstadoRegla estadoDeReglas(const QList<Modificador> &m, qint64 t);
+
 
 // El orden coincide con el del sombreador de fusión.
 enum class Fusion {
@@ -132,9 +159,15 @@ struct Ajustes {
     Animable brillo, contraste, saturacion, temperatura, tinte;
     // De 0 a 1.
     Animable desenfoque, vineta, enfoque;
+    // Cada canal por separado, de -1 a 1, y cuánto se separan el rojo y el azul, de 0 a 1.
+    Animable rojo, verde, azul, separacion;
+    // Mapa de degradado: cambia la claridad por un color entre estos dos. La fuerza va de 0 a 1.
+    Animable mapa;
+    QColor mapaOscuro{32, 12, 48}, mapaClaro{255, 226, 170};
     template<typename F> void cadaAnimable(F f)
     {
         f(brillo); f(contraste); f(saturacion); f(temperatura); f(tinte); f(desenfoque); f(vineta); f(enfoque);
+        f(rojo); f(verde); f(azul); f(separacion); f(mapa);
     }
     template<typename F> void cadaAnimable(F f) const
     {
@@ -200,24 +233,24 @@ struct Capa {
     bool mascaraLuz = false;       // usa la claridad de la máscara en vez de su transparencia
     bool mascaraInvertida = false;
     EstiloTexto texto;
-    AnimacionTexto animaTexto;
+    AnimacionTexto animaTexto; // también corta en piezas las imágenes, los videos y los colores
+    QList<Modificador> reglas;
     // Solo video
     qint64 entrada = 0;
     qint64 salida = 0; // 0: hasta el final
     double velocidad = 1.0; // 2: el doble de rápido
+    Animable ritmo = 1.0;   // multiplica a la velocidad a lo largo de la diapositiva; 0 congela el cuadro
     double volumen = 1.0;
     bool silencio = false;
     QJsonObject extra;
 
+    // Qué momento del archivo se ve; no cuenta dónde termina.
+    qint64 momentoDeVideo(qint64 t) const { return entrada + qint64(velocidad * ritmo.integral(t)); }
     // Cuánto se ve el tramo elegido, a su velocidad.
-    qint64 duracionVideo(qint64 largo) const
-    {
-        const qint64 fin = salida > 0 ? std::min(salida, largo) : largo;
-        return std::max<qint64>(0, qint64(double(fin - entrada) / velocidad));
-    }
+    qint64 duracionVideo(qint64 largo) const;
     template<typename F> void cadaAnimable(F f) 
     {
-        f(x); f(y); f(escala); f(giro); f(opacidad); f(inclinaX); f(inclinaY); f(sesgoX); f(sesgoY);
+        f(x); f(y); f(escala); f(giro); f(opacidad); f(inclinaX); f(inclinaY); f(sesgoX); f(sesgoY); f(ritmo);
         ajustes.cadaAnimable(f);
     }
     template<typename F> void cadaAnimable(F f) const

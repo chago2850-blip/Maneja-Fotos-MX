@@ -37,7 +37,7 @@ Mezclador::Mezclador(const Proyecto &p)
             continue;
         m_tramos.push_back({m->ruta, inicio, fin, aMuestras(a.entrada), a.repetir ? largo : 0,
                             std::max(minimo, aMuestras(a.subida)), std::max(minimo, aMuestras(a.bajada)), a.volumen,
-                            a.curva, a.atenuar, 1, {}, {}});
+                            a.curva, a.atenuar, 1, 1.0, {}, {}});
         if (a.voz)
             m_voces.emplace_back(inicio, fin);
     }
@@ -54,7 +54,7 @@ Mezclador::Mezclador(const Proyecto &p)
                 continue;
             m_tramos.push_back({m->ruta, aMuestras(inicios[i]), aMuestras(inicios[i] + dura), aMuestras(c.entrada), 0,
                                 std::max(minimo, aMuestras(p.solape(i))), std::max(minimo, aMuestras(p.solape(i + 1))),
-                                c.volumen, 1.0, 0, c.velocidad, {}, {}});
+                                c.volumen, 1.0, 0, c.velocidad, c.ritmo, {}, {}});
             m_voces.emplace_back(m_tramos.back().inicio, m_tramos.back().fin);
         }
     }
@@ -65,6 +65,8 @@ float Mezclador::ganancia(const Tramo &t, qint64 muestra) const
     double g = t.volumen;
     if (t.curva.animado() || t.curva.inicial() != 1)
         g *= std::max(0.0, t.curva.en(av_rescale(muestra - t.inicio, baseTiempo, muestreo)));
+    if (t.ritmo.animado() || t.ritmo.inicial() != 1)
+        g *= std::clamp((t.ritmo.en(av_rescale(muestra - t.inicio, baseTiempo, muestreo)) - 0.1) / 0.15, 0.0, 1.0);
     if (t.atenuar > 0) {
         // Baja medio segundo antes de que empiece la voz y vuelve medio segundo después.
         double cerca = 0;
@@ -103,10 +105,16 @@ void Mezclador::leer(qint64 desde, int n, float *salida)
                     rel %= t.vuelta;
                     k = std::min(k, t.vuelta - rel);
                 }
-                if (t.velocidad == 1) {
+                const bool cambia = t.ritmo.animado() || t.ritmo.inicial() != 1;
+                if (t.velocidad == 1 && !cambia) {
                     t.lector->leer(t.entrada + rel, int(k), m_buf.data());
                 } else {
-                    if (!t.estirador)
+                    if (!t.estirador && cambia)
+                        t.estirador = std::make_unique<Estirador>(t.lector.get(), [entrada = t.entrada, v = t.velocidad, ritmo = t.ritmo](qint64 n) {
+                            const double s = ritmo.integral(av_rescale(n, baseTiempo, muestreo));
+                            return entrada + qint64(v * s * muestreo / double(baseTiempo));
+                        });
+                    else if (!t.estirador)
                         t.estirador = std::make_unique<Estirador>(t.lector.get(), t.entrada, t.velocidad);
                     t.estirador->leer(rel, int(k), m_buf.data());
                 }

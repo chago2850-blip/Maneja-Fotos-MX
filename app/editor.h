@@ -39,6 +39,8 @@ class Editor : public QObject {
     Q_PROPERTY(QVariantMap capa READ capa NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap musica READ musica NOTIFY fichaCambio)
     Q_PROPERTY(QVariantList sonidos READ listaSonidos CONSTANT)
+    Q_PROPERTY(QStringList reglas READ listaReglas CONSTANT)
+    Q_PROPERTY(QStringList ordenesPiezas READ listaOrdenes CONSTANT)
     Q_PROPERTY(QVariantList iconos READ listaIconos CONSTANT)
     Q_PROPERTY(QVariantList temas READ temas NOTIFY temasCambio)
     Q_PROPERTY(bool grabando READ grabando NOTIFY cambioGrabacion)
@@ -102,6 +104,8 @@ public:
     QVariantMap musica() const; // la pista elegida
     QVariantList listaSonidos() const;
     QVariantList listaIconos() const;
+    QStringList listaReglas() const;
+    QStringList listaOrdenes() const;
     QVariantList temas() const { return m_temas; }
     bool grabando() const { return m_grabador.activo(); }
     double nivelVoz() const { return m_grabador.nivel(); }
@@ -177,6 +181,11 @@ public:
     Q_INVOKABLE void usarTema(const QString &id);
     Q_INVOKABLE void usarPaseComoTema(const QUrl &archivo);
     Q_INVOKABLE void borrarTema(const QString &id);
+    Q_INVOKABLE void agregarRegla(int regla);
+    Q_INVOKABLE void cambiarRegla(int i, double fuerza, double ritmo);
+    Q_INVOKABLE void quitarRegla(int i);
+    // Detiene el video un momento, desde el instante que se está viendo.
+    Q_INVOKABLE void congelarVideo(double segundos);
     Q_INVOKABLE void agregarColor();
     Q_INVOKABLE void agregarAjuste();
     Q_INVOKABLE void copiarCapaATodas();

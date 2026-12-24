@@ -69,6 +69,10 @@ private:
         float color2[4];
         float relleno[4];
         float textura[4];
+        float canales[4];
+        float mapa1[4];
+        float mapa2[4];
+        float pieza[4];
     };
 
     void preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino, bool niveles);

@@ -16,8 +16,14 @@ layout(std140, binding = 0) uniform U {
     vec4 color2;
     vec4 relleno; // x: tipo (en una textura, 1 si hay clave de color), yz: dirección
     vec4 textura; // xy: tamaño en puntos
+    vec4 canales; // rojo, verde, azul y cuánto se separan
+    vec4 mapa1;   // color de las sombras y fuerza del mapa de degradado
+    vec4 mapa2;   // color de las luces
+    vec4 pieza;   // parte de la capa que cubre este cuadro: x, y, ancho, alto
 };
 layout(binding = 1) uniform sampler2D imagen;
+
+vec2 lugar; // punto de la capa, de 0 a 1
 
 vec3 aLineal(vec3 c)
 {
@@ -146,31 +152,47 @@ vec4 ajustar(vec4 c)
         x = aLineal(clamp((aSrgb(clamp(x, 0.0, 1.0)) - 0.5) * k + 0.5, 0.0, 1.0));
     }
     float luz = dot(x, vec3(0.2126, 0.7152, 0.0722));
-    x = max(mix(vec3(luz), x, 1.0 + tono.z), 0.0);
-    x *= 1.0 - efecto.y * smoothstep(0.35, 1.25, length(v * 2.0 - 1.0));
+    x = max(mix(vec3(luz), x, 1.0 + tono.z), 0.0) * (1.0 + canales.rgb);
+    if (mapa1.a > 0.0) {
+        float claro = aSrgb(vec3(clamp(dot(x, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0))).r;
+        x = mix(x, aLineal(mix(aSrgb(mapa1.rgb), aSrgb(mapa2.rgb), claro)), mapa1.a);
+    }
+    x *= 1.0 - efecto.y * smoothstep(0.35, 1.25, length(lugar * 2.0 - 1.0));
     return vec4(x * c.a, c.a);
+}
+
+vec4 tomar(vec2 q)
+{
+    if (efecto.z > 0.0)
+        return desenfocar(q, efecto.z);
+    q = clamp(q, 0.0, 1.0);
+    vec4 c = leer(zona.xy + q * zona.zw);
+    return efecto.w > 0.0 ? enfocar(zona.xy + q * zona.zw, c) : c;
 }
 
 void main()
 {
-    vec2 p = (v - 0.5) * medida.zw;
+    lugar = pieza.xy + v * pieza.zw;
+    vec2 p = (lugar - 0.5) * medida.zw;
     if (datos.z > 1.5 && datos.z < 2.5) {
         // La sombra sigue la silueta de la capa o, si es un recorte, la de su transparencia.
         float a = datos.y > 0.5 ? 1.0 - smoothstep(-efecto.z, efecto.z, distancia(p - vec2(0.0, efecto.w)))
-                                : desenfocar(v - vec2(0.0, efecto.w / medida.w), efecto.z).a;
+                                : desenfocar(lugar - vec2(0.0, efecto.w / medida.w), efecto.z).a;
         color = vec4(0.0, 0.0, 0.0, datos.x * a);
         return;
     }
     vec4 c;
     if (datos.z > 0.5 && datos.z < 1.5) {
-        float t = relleno.x < 0.5 ? 0.0 : relleno.x < 1.5 ? dot(v - 0.5, relleno.yz) + 0.5 : length(v * 2.0 - 1.0) / 1.41421356;
+        float t = relleno.x < 0.5 ? 0.0 : relleno.x < 1.5 ? dot(lugar - 0.5, relleno.yz) + 0.5 : length(lugar * 2.0 - 1.0) / 1.41421356;
         c = mix(color1, color2, clamp(t, 0.0, 1.0));
     } else {
         // Una capa de ajuste no trae imagen: toma, de lo ya dibujado, el mismo punto de la pantalla.
-        vec2 q = datos.z > 2.5 ? gl_FragCoord.xy / textura.xy : v;
-        c = efecto.z > 0.0 ? desenfocar(q, efecto.z) : leer(zona.xy + q * zona.zw);
-        if (efecto.w > 0.0 && efecto.z <= 0.0)
-            c = enfocar(zona.xy + q * zona.zw, c);
+        vec2 q = datos.z > 2.5 ? gl_FragCoord.xy / textura.xy : lugar;
+        c = tomar(q);
+        if (canales.w > 0.0) {
+            vec4 a = tomar(q + vec2(canales.w, 0.0)), b = tomar(q - vec2(canales.w, 0.0));
+            c = vec4(a.r, c.g, b.b, max(c.a, max(a.a, b.a)));
+        }
         if (relleno.x > 0.5)
             c = quitarColor(c);
     }

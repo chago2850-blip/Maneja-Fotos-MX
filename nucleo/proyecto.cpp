@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace mf {
 
@@ -53,6 +54,8 @@ constexpr const char *fusiones[] = {"normal", "oscurecer", "multiplicar", "quema
 static_assert(std::size(fusiones) == cuantasFusiones);
 constexpr const char *formas[] = {"rectangulo", "circulo", "elipse", "rombo", "hexagono", "estrella", "corazon", "flor"};
 static_assert(std::size(formas) == cuantasFormas);
+constexpr const char *nombresRegla[] = {"flotar", "vaiven", "mecer", "latir", "girar", "temblar", "parpadear"};
+static_assert(std::size(nombresRegla) == cuantasReglas);
 
 // Los campos que casi siempre valen lo mismo solo se guardan cuando cambian.
 void ponerSi(QJsonObject &o, const QString &clave, const QJsonValue &v, bool guardar)
@@ -203,6 +206,49 @@ double Animable::en(qint64 t, bool curva) const
     return m_claves.last().v;
 }
 
+double Animable::integral(qint64 t) const
+{
+    if (!animado())
+        return std::max(0.0, inicial()) * double(t);
+    double suma = std::max(0.0, inicial()) * double(std::min(t, m_claves.first().t));
+    for (qsizetype i = 1; i < m_claves.size() && t > m_claves[i - 1].t; ++i) {
+        const Clave &a = m_claves[i - 1], &b = m_claves[i];
+        const qint64 hasta = std::min(t, b.t);
+        if (a.v == b.v) {
+            suma += std::max(0.0, a.v) * double(hasta - a.t);
+            continue;
+        }
+        // Punto medio en una rejilla fija: así el resultado avanza parejo de un cuadro al siguiente.
+        constexpr int pasos = 64;
+        const double largo = double(b.t - a.t), paso = largo / pasos;
+        for (int k = 0; k < pasos; ++k) {
+            const double cabe = std::min(paso, double(hasta - a.t) - k * paso);
+            if (cabe <= 0)
+                break;
+            suma += cabe * std::max(0.0, a.v + (b.v - a.v) * suavizar(a.curva, (k + 0.5) / pasos));
+        }
+    }
+    return suma + std::max(0.0, final()) * double(std::max<qint64>(0, t - m_claves.last().t));
+}
+
+qint64 Capa::duracionVideo(qint64 largo) const
+{
+    const double falta = double((salida > 0 ? std::min(salida, largo) : largo) - entrada) / velocidad;
+    if (falta <= 0)
+        return 0;
+    if (!ritmo.animado() && ritmo.inicial() > 0)
+        return qint64(falta / ritmo.inicial());
+    // Si se queda congelado, dura lo que su diapositiva; el tope solo evita un número sin sentido.
+    qint64 desde = 0, hasta = 24 * 3600 * baseTiempo;
+    if (ritmo.integral(hasta) < falta)
+        return hasta;
+    while (hasta - desde > 1) {
+        const qint64 m = (desde + hasta) / 2;
+        (ritmo.integral(m) < falta ? desde : hasta) = m;
+    }
+    return hasta;
+}
+
 double Animable::maximo() const
 {
     return std::max_element(m_claves.begin(), m_claves.end(), [](auto &a, auto &b) { return a.v < b.v; })->v;
@@ -276,9 +322,10 @@ bool Diapositiva::cabeEn(const Capa &c, const QString &grupo) const
 
 double Diapositiva::opacidad(const Capa &c, qint64 t) const
 {
-    double o = std::clamp(c.opacidad.en(t), 0.0, 1.0);
+    auto una = [t](const Capa &k) { return std::clamp(k.opacidad.en(t), 0.0, 1.0) * estadoDeReglas(k.reglas, t).opacidad; };
+    double o = una(c);
     for (const Capa *g : grupos(c))
-        o *= std::clamp(g->opacidad.en(t), 0.0, 1.0);
+        o *= una(*g);
     return o;
 }
 
@@ -576,7 +623,19 @@ static QJsonObject aJson(const Capa &c)
     ponerAnimable(an, "desenfoque", c.ajustes.desenfoque);
     ponerAnimable(an, "vineta", c.ajustes.vineta);
     ponerAnimable(an, "enfoque", c.ajustes.enfoque);
+    ponerAnimable(an, "rojo", c.ajustes.rojo);
+    ponerAnimable(an, "verde", c.ajustes.verde);
+    ponerAnimable(an, "azul", c.ajustes.azul);
+    ponerAnimable(an, "separacion", c.ajustes.separacion);
+    ponerAnimable(an, "mapa", c.ajustes.mapa);
+    ponerAnimable(an, "ritmo", c.ritmo, 1);
     o["animacion"] = an;
+    ponerSi(o, "mapaOscuro", c.ajustes.mapaOscuro.name(), c.ajustes.mapaOscuro != Ajustes().mapaOscuro);
+    ponerSi(o, "mapaClaro", c.ajustes.mapaClaro.name(), c.ajustes.mapaClaro != Ajustes().mapaClaro);
+    QJsonArray reglas;
+    for (const Modificador &m : c.reglas)
+        reglas.append(QJsonObject{{"regla", nombreDe(m.regla, nombresRegla)}, {"fuerza", m.fuerza}, {"ritmo", m.ritmo}});
+    ponerSi(o, "reglas", reglas, !reglas.isEmpty());
     ponerSi(o, "trayectoriaCurva", true, c.trayectoriaCurva);
     ponerSi(o, "fusion", nombreDe(c.fusion, fusiones), c.fusion != Fusion::Normal);
     ponerSi(o, "grupo", c.grupo, !c.grupo.isEmpty());
@@ -625,7 +684,8 @@ static QJsonObject aJson(const Capa &c)
     ponerSi(o, "velocidad", c.velocidad, c.velocidad != 1);
     if (c.animaTexto.activa())
         o["animaTexto"] = QJsonObject{{"entra", int(c.animaTexto.entra)}, {"sale", int(c.animaTexto.sale)},
-                                      {"pieza", int(c.animaTexto.pieza)}, {"duraEntrada", c.animaTexto.duraEntrada},
+                                      {"pieza", int(c.animaTexto.pieza)}, {"columnas", c.animaTexto.columnas}, {"filas", c.animaTexto.filas},
+                                      {"orden", int(c.animaTexto.orden)}, {"duraEntrada", c.animaTexto.duraEntrada},
                                       {"duraSalida", c.animaTexto.duraSalida}};
     else
         o.remove("animaTexto");
@@ -828,6 +888,17 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.ajustes.desenfoque = Animable::deJson(an["desenfoque"], 0);
             c.ajustes.vineta = Animable::deJson(an["vineta"], 0);
             c.ajustes.enfoque = Animable::deJson(an["enfoque"], 0);
+            c.ajustes.rojo = Animable::deJson(an["rojo"], 0);
+            c.ajustes.verde = Animable::deJson(an["verde"], 0);
+            c.ajustes.azul = Animable::deJson(an["azul"], 0);
+            c.ajustes.separacion = Animable::deJson(an["separacion"], 0);
+            c.ajustes.mapa = Animable::deJson(an["mapa"], 0);
+            c.ajustes.mapaOscuro = colorDe(w["mapaOscuro"], c.ajustes.mapaOscuro);
+            c.ajustes.mapaClaro = colorDe(w["mapaClaro"], c.ajustes.mapaClaro);
+            c.ritmo = Animable::deJson(an["ritmo"], 1);
+            for (const QJsonValue g : w["reglas"].toArray())
+                if (const auto regla = valorDe<Regla>(g["regla"].toString(), nombresRegla); regla && c.reglas.size() < 8)
+                    c.reglas.append({*regla, fraccion(g["fuerza"], 0.3), std::clamp(finito(g["ritmo"], 0.5), 0.01, 10.0)});
             c.fusion = valorDe<Fusion>(w["fusion"].toString(), fusiones).value_or(Fusion::Normal);
             c.trayectoriaCurva = w["trayectoriaCurva"].toBool();
             c.grupo = w["grupo"].toString();
@@ -875,6 +946,9 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.animaTexto.entra = MovimientoTexto(std::clamp(at["entra"].toInt(), 0, cuantosMovimientosTexto - 1));
             c.animaTexto.sale = MovimientoTexto(std::clamp(at["sale"].toInt(), 0, cuantosMovimientosTexto - 1));
             c.animaTexto.pieza = PiezaTexto(std::clamp(at["pieza"].toInt(), 0, 2));
+            c.animaTexto.columnas = std::clamp(at["columnas"].toInt(c.animaTexto.columnas), 1, maximoCortes);
+            c.animaTexto.filas = std::clamp(at["filas"].toInt(c.animaTexto.filas), 1, maximoCortes);
+            c.animaTexto.orden = OrdenPiezas(std::clamp(at["orden"].toInt(), 0, cuantosOrdenes - 1));
             c.animaTexto.duraEntrada = tiempo(at["duraEntrada"], c.animaTexto.duraEntrada);
             c.animaTexto.duraSalida = tiempo(at["duraSalida"], c.animaTexto.duraSalida);
             c.entrada = tiempo(w["entrada"], 0);
@@ -918,7 +992,72 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
 
 // ---------------------------------------------------------------- Texto animado
 
-EstadoPieza estadoDePieza(const AnimacionTexto &a, int i, int total, qint64 t, qint64 duracion)
+QList<QRectF> cuadricula(int columnas, int filas)
+{
+    QList<QRectF> r;
+    for (int f = 0; f < filas; ++f)
+        for (int c = 0; c < columnas; ++c)
+            r.append(QRectF(double(c) / columnas, double(f) / filas, 1.0 / columnas, 1.0 / filas));
+    return r;
+}
+
+QList<double> turnosDePiezas(OrdenPiezas orden, const QList<QRectF> &zonas)
+{
+    const qsizetype n = zonas.size();
+    QList<double> r(n, 0);
+    if (n < 2)
+        return r;
+    double mayor = 0;
+    for (qsizetype i = 0; i < n; ++i) {
+        const QPointF c = zonas[i].center();
+        switch (orden) {
+        case OrdenPiezas::Seguido: r[i] = double(i); break;
+        case OrdenPiezas::Reves: r[i] = double(n - 1 - i); break;
+        case OrdenPiezas::Azar: r[i] = double(i); break;
+        case OrdenPiezas::Centro: r[i] = std::hypot(c.x() - 0.5, c.y() - 0.5); break;
+        case OrdenPiezas::Diagonal: r[i] = c.x() + c.y(); break;
+        }
+    }
+    if (orden == OrdenPiezas::Azar) {
+        // Un azar fijo: la exportación debe verse igual que la vista previa.
+        quint32 s = 2463534242u;
+        for (qsizetype i = n - 1; i > 0; --i) {
+            s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+            std::swap(r[i], r[s % quint32(i + 1)]);
+        }
+    }
+    const double menor = *std::min_element(r.begin(), r.end());
+    mayor = *std::max_element(r.begin(), r.end()) - menor;
+    for (double &v : r)
+        v = mayor > 1e-9 ? (v - menor) / mayor : 0;
+    return r;
+}
+
+EstadoRegla estadoDeReglas(const QList<Modificador> &reglas, qint64 t)
+{
+    EstadoRegla r;
+    const double s = aSegundos(t);
+    for (const Modificador &m : reglas) {
+        const double fase = s * m.ritmo * 2 * std::numbers::pi, onda = std::sin(fase), f = m.fuerza;
+        switch (m.regla) {
+        case Regla::Flotar: r.y -= 0.12 * f * onda; break;
+        case Regla::Vaiven: r.x += 0.2 * f * onda; break;
+        case Regla::Mecer: r.giro += 25 * f * onda; break;
+        case Regla::Latir: r.escala *= 1 + 0.4 * f * std::pow(0.5 + 0.5 * onda, 3); break;
+        case Regla::Girar: r.giro += 360 * s * m.ritmo * f; break;
+        case Regla::Temblar:
+            // Ondas que nunca coinciden: parece azar, pero cada instante siempre da lo mismo.
+            r.x += 0.02 * f * (std::sin(fase * 7.3) + std::sin(fase * 11.9 + 1.7)) / 2;
+            r.y += 0.02 * f * (std::sin(fase * 8.7 + 0.6) + std::sin(fase * 13.1 + 2.9)) / 2;
+            r.giro += 1.5 * f * std::sin(fase * 9.7 + 4.1);
+            break;
+        case Regla::Parpadear: r.opacidad *= 1 - f * (0.5 - 0.5 * std::cos(fase)); break;
+        }
+    }
+    return r;
+}
+
+EstadoPieza estadoDePieza(const AnimacionTexto &a, double turno, int total, qint64 t, qint64 duracion)
 {
     EstadoPieza r;
     // `falta` va de 1, fuera de lugar, a 0, en su lugar.
@@ -944,20 +1083,20 @@ EstadoPieza estadoDePieza(const AnimacionTexto &a, int i, int total, qint64 t, q
         r.opacidad *= 1 - falta;
     };
     // Las piezas se mueven una tras otra, pero cada una empieza antes de que termine la anterior.
-    auto falta = [&](MovimientoTexto m, double pasado, qint64 dura, int orden) {
+    auto falta = [&](MovimientoTexto m, double pasado, qint64 dura) {
         if (m == MovimientoTexto::Ninguno)
             return 0.0;
         const double d = double(std::clamp<qint64>(dura, 1, std::max<qint64>(1, duracion / 2)));
         const double una = m == MovimientoTexto::Escribir ? d / total : total > 1 ? d * std::max(0.35, 1.0 / total) : d;
-        const double empieza = total > 1 ? (d - una) * orden / (total - 1) : 0;
+        const double empieza = (d - una) * turno;
         const double avance = (pasado - empieza) / una;
         return m == MovimientoTexto::Escribir ? (avance > 0 ? 0.0 : 1.0) : 1 - std::clamp(avance, 0.0, 1.0);
     };
-    aplicar(a.entra, falta(a.entra, double(t), a.duraEntrada, i), 1);
+    aplicar(a.entra, falta(a.entra, double(t), a.duraEntrada), 1);
     // Salen en el mismo orden en que entraron; la última termina justo al final.
     const qint64 d = std::clamp<qint64>(a.duraSalida, 1, std::max<qint64>(1, duracion / 2));
     if (a.sale != MovimientoTexto::Ninguno && t > duracion - d)
-        aplicar(a.sale, 1 - falta(a.sale, double(t - (duracion - d)), a.duraSalida, i), -1);
+        aplicar(a.sale, 1 - falta(a.sale, double(t - (duracion - d)), a.duraSalida), -1);
     return r;
 }
 
@@ -1085,6 +1224,7 @@ Proyecto vestir(const Proyecto &p, const Proyecto &tema)
             c.entrada = foto.entrada;
             c.salida = foto.salida;
             c.velocidad = foto.velocidad;
+            c.ritmo = foto.ritmo;
             c.volumen = foto.volumen;
             c.silencio = i != lugar || foto.silencio;
         }
@@ -1218,9 +1358,10 @@ static QTransform movimiento(const Capa &c, qint64 t, QSizeF lienzo)
 {
     QTransform m;
     const QPointF lugar = c.posicion(t);
-    m.translate(lienzo.width() * lugar.x(), lienzo.height() * lugar.y());
-    m.rotate(c.giro.en(t));
-    const double e = c.escala.en(t);
+    const EstadoRegla regla = estadoDeReglas(c.reglas, t);
+    m.translate(lienzo.width() * lugar.x() + lienzo.height() * regla.x, lienzo.height() * (lugar.y() + regla.y));
+    m.rotate(c.giro.en(t) + regla.giro);
+    const double e = c.escala.en(t) * regla.escala;
     m.scale(e, e);
     const double ix = std::clamp(c.inclinaX.en(t), -85.0, 85.0), iy = std::clamp(c.inclinaY.en(t), -85.0, 85.0);
     if (ix != 0 || iy != 0) {

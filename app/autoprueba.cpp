@@ -174,6 +174,43 @@ void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
                   QStringLiteral("título por letras: %1+%2, %3+%4, %5+%6").arg(nada.first).arg(nada.second).arg(medio.first)
                       .arg(medio.second).arg(todo.first).arg(todo.second));
     }
+    comparar(QStringLiteral("canal rojo apagado"), pintar("canal", [](Diapositiva &d) { d.capas[0].ajustes.rojo = -1.0; }),
+             {{centro, QColor(0, 40, 40)}, {esquina, QColor(0, 250, 250)}});
+    comparar(QStringLiteral("mapa de degradado"), pintar("mapa", [](Diapositiva &d) {
+                 d.capas[0].ajustes.mapa = 1.0;
+                 d.capas[0].ajustes.mapaOscuro = Qt::blue;
+                 d.capas[0].ajustes.mapaClaro = Qt::yellow;
+             }),
+             {{esquina, QColor(250, 250, 5)}, {centro, QColor(105, 105, 150)}});
+    comparar(QStringLiteral("canales separados"), pintar("separados", [](Diapositiva &d) { d.capas[0].ajustes.separacion = 1.0; }),
+             {{centro, rojo}, {esquina, blanco}});
+    {
+        // Cortada en piezas, a media entrada falta el final; al terminar es idéntica a la capa entera.
+        auto piezas = [&](const char *nombre, qint64 t) {
+            Proyecto p = base;
+            Diapositiva d;
+            d.id = nuevoId();
+            d.fondo = Qt::black;
+            Capa k = capaColor(Qt::white);
+            k.silueta.forma = Forma::Circulo;
+            k.animaTexto.entra = MovimientoTexto::Crecer;
+            d.capas = {k};
+            p.diapositivas = {d};
+            const QImage im = dib.imagen(p, t);
+            im.save(dir.filePath(QStringLiteral("efecto-%1.png").arg(QLatin1String(nombre))));
+            int lados[2] = {};
+            for (int y = 0; y < im.height(); ++y)
+                for (int x = 0; x < im.width(); ++x)
+                    lados[y >= im.height() / 2] += im.pixelColor(x, y).red() > 128;
+            return std::pair(lados[0], lados[1]);
+        };
+        const auto nada = piezas("piezas-0", 0), medio = piezas("piezas-1", baseTiempo * 3 / 4), casi = piezas("piezas-2", baseTiempo * 149 / 100),
+                   todo = piezas("piezas-3", baseTiempo * 2);
+        comprobar(nada.first + nada.second == 0 && medio.first > medio.second * 2 && todo.first > 5000
+                      && std::abs(todo.first - todo.second) < todo.first / 20 && std::abs(casi.first + casi.second - todo.first - todo.second) < todo.first / 5,
+                  QStringLiteral("imagen en piezas: %1, %2+%3, %4+%5, %6+%7").arg(nada.first + nada.second).arg(medio.first).arg(medio.second)
+                      .arg(casi.first).arg(casi.second).arg(todo.first).arg(todo.second));
+    }
     comparar(QStringLiteral("quitar un color"), pintar("clave", [&](Diapositiva &d) {
                  d.capas[0].clave = {true, rojo, 0.35, 0.15};
              }),

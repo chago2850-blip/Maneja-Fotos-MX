@@ -723,6 +723,8 @@ void Editor::pegarAspecto(bool enTodas)
         k.inclinaY = o.inclinaY;
         k.sesgoX = o.sesgoX;
         k.sesgoY = o.sesgoY;
+        k.reglas = o.reglas;
+        k.trayectoriaCurva = o.trayectoriaCurva;
         k.ajustes = o.ajustes;
         k.silueta = o.silueta;
         k.fusion = o.fusion;
@@ -971,6 +973,9 @@ QVariantMap Editor::capa() const
         });
         claves.append(QVariantMap{{"t", aSegundos(t)}, {"curva", curva}, {"actual", t == m_instante}});
     }
+    QVariantList reglas;
+    for (const Modificador &g : k->reglas)
+        reglas.append(QVariantMap{{"regla", int(g.regla)}, {"fuerza", g.fuerza}, {"ritmo", g.ritmo}});
     const Medio *m = m_p.medio(k->medio);
     const Ajustes &aj = k->ajustes;
     return {{"tipo", int(k->tipo)},
@@ -986,6 +991,18 @@ QVariantMap Editor::capa() const
             {"desenfoque", v(aj.desenfoque)},
             {"vineta", v(aj.vineta)},
             {"enfoque", v(aj.enfoque)},
+            {"rojo", v(aj.rojo)},
+            {"verde", v(aj.verde)},
+            {"azul", v(aj.azul)},
+            {"separacion", v(aj.separacion)},
+            {"mapa", v(aj.mapa)},
+            {"mapaOscuro", aj.mapaOscuro},
+            {"mapaClaro", aj.mapaClaro},
+            {"ritmo", v(k->ritmo)},
+            {"reglas", reglas},
+            {"columnas", k->animaTexto.columnas},
+            {"filas", k->animaTexto.filas},
+            {"orden", int(k->animaTexto.orden)},
             {"clave", k->clave.activa},
             {"claveColor", k->clave.color},
             {"claveAlcance", k->clave.alcance},
@@ -1074,6 +1091,17 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     else if (campo == u"claveColor") k->clave.color = valor.value<QColor>();
     else if (campo == u"claveAlcance") k->clave.alcance = std::clamp(n, 0.0, 1.0);
     else if (campo == u"claveSuavidad") k->clave.suavidad = std::clamp(n, 0.0, 1.0);
+    else if (campo == u"rojo") poner(k->ajustes.rojo, std::clamp(n, -1.0, 1.0));
+    else if (campo == u"verde") poner(k->ajustes.verde, std::clamp(n, -1.0, 1.0));
+    else if (campo == u"azul") poner(k->ajustes.azul, std::clamp(n, -1.0, 1.0));
+    else if (campo == u"separacion") poner(k->ajustes.separacion, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"mapa") poner(k->ajustes.mapa, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"mapaOscuro") k->ajustes.mapaOscuro = valor.value<QColor>();
+    else if (campo == u"mapaClaro") k->ajustes.mapaClaro = valor.value<QColor>();
+    else if (campo == u"ritmo") poner(k->ritmo, std::clamp(n, 0.0, 8.0));
+    else if (campo == u"columnas") k->animaTexto.columnas = std::clamp(valor.toInt(), 1, maximoCortes);
+    else if (campo == u"filas") k->animaTexto.filas = std::clamp(valor.toInt(), 1, maximoCortes);
+    else if (campo == u"orden") k->animaTexto.orden = OrdenPiezas(std::clamp(valor.toInt(), 0, cuantosOrdenes - 1));
     else if (campo == u"sinAjustes") k->ajustes = {};
     else if (campo == u"fusion") k->fusion = Fusion(std::clamp(valor.toInt(), 0, cuantasFusiones - 1));
     else if (campo == u"forma") k->silueta.forma = Forma(std::clamp(valor.toInt(), 0, cuantasFormas - 1));
@@ -1285,6 +1313,76 @@ void Editor::borrarTema(const QString &id)
         break;
     }
     leerTemas();
+}
+
+QStringList Editor::listaReglas() const
+{
+    return {tr("Flotar"), tr("Vaivén"), tr("Mecer"), tr("Latir"), tr("Dar vueltas"), tr("Temblar"), tr("Parpadear")};
+}
+
+QStringList Editor::listaOrdenes() const
+{
+    return {tr("En orden"), tr("Al revés"), tr("Al azar"), tr("Desde el centro"), tr("En diagonal")};
+}
+
+void Editor::agregarRegla(int regla)
+{
+    if (!c() || regla < 0 || regla >= cuantasReglas || c()->reglas.size() >= 8)
+        return;
+    tocar();
+    c()->reglas.append({Regla(regla), 0.3, 0.5});
+    cambiado();
+}
+
+void Editor::cambiarRegla(int i, double fuerza, double ritmo)
+{
+    if (!c() || i < 0 || i >= c()->reglas.size())
+        return;
+    tocar(c()->id + QStringLiteral("regla") + QString::number(i));
+    c()->reglas[i].fuerza = std::clamp(fuerza, 0.0, 1.0);
+    c()->reglas[i].ritmo = std::clamp(ritmo, 0.01, 10.0);
+    cambiado();
+}
+
+void Editor::quitarRegla(int i)
+{
+    if (!c() || i < 0 || i >= c()->reglas.size())
+        return;
+    tocar();
+    c()->reglas.removeAt(i);
+    cambiado();
+}
+
+void Editor::congelarVideo(double segundos)
+{
+    Capa *k = c();
+    if (!k || k->tipo != TipoCapa::Video || segundos <= 0)
+        return;
+    tocar();
+    k = c();
+    const qint64 dura = desdeSegundos(segundos), de = m_instante, a = de + dura;
+    const bool manda = d()->capas.first().id == k->id;
+    const double antes = k->ritmo.en(de);
+    // Lo que venía después se recorre: el video sigue justo donde se detuvo.
+    QList<Clave> claves;
+    for (const Clave &x : k->ritmo.animado() ? k->ritmo.claves() : QList<Clave>{{0, k->ritmo.inicial()}}) {
+        if (x.t < de)
+            claves.append(x);
+    }
+    if (!claves.isEmpty())
+        claves.last().curva = k->ritmo.animado() ? claves.last().curva : Curva::Escalon;
+    claves.append({de, 0, Curva::Escalon});
+    claves.append({a, antes});
+    for (const Clave &x : k->ritmo.animado() ? k->ritmo.claves() : QList<Clave>{})
+        if (x.t > de)
+            claves.append({x.t + dura, x.v, x.curva});
+    k->ritmo = Animable(claves);
+    if (manda) {
+        // Sin estirar los movimientos: solo se hace lugar para la pausa.
+        const Medio *m = m_p.medio(k->medio);
+        d()->duracion = std::max(d()->duracion, std::min(d()->duracion + dura, m ? k->duracionVideo(m->duracion) : d()->duracion));
+    }
+    cambiado();
 }
 
 void Editor::agregarColor()
