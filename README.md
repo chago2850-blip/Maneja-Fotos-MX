@@ -19,6 +19,7 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 - Estilos de diapositiva con un toque: fondo suave, marco, instantánea, círculo y cine.
 - Capas de ajuste y títulos con datos automáticos de cada foto (nombre, fecha, número).
 - Efectos de sonido propios y grabación de voz, con la música bajando sola mientras hablas.
+- Video H.264 o AV1, con fila de exportaciones que se puede pausar mientras sigues editando.
 - Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
 - Seis transiciones propias: fundido, barrido suave, papel picado, biombo, oleaje y acercamiento.
 - Varias pistas de música, con forma de onda, volumen por puntos, y bajada automática cuando suena un video.

@@ -14,10 +14,11 @@ struct AjustesVideo {
     int cuadrosDen = 1;
     int calidad = 20;           // CRF de x264: menor es mejor
     QString velocidad = QStringLiteral("medium");
+    bool av1 = false;           // archivos más chicos con la misma calidad, y tarda más
     bool preferirEquipo = false; // el del teléfono o la tarjeta gráfica, si lo hay
 };
 
-// Escribe un MP4 con H.264 y AAC. Primero en un archivo temporal: el nombre final
+// Escribe un MP4 con H.264 o AV1, y AAC. Primero en un archivo temporal: el nombre final
 // aparece solo cuando el video quedó completo.
 class Codificador {
 public:

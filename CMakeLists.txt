@@ -31,7 +31,7 @@ if(NOT EXISTS "${MFMX_FFMPEG}/include/libavcodec/avcodec.h")
 endif()
 add_library(ffmpeg INTERFACE)
 target_include_directories(ffmpeg SYSTEM INTERFACE "${MFMX_FFMPEG}/include")
-foreach(l avformat avcodec swscale swresample avutil x264 dav1d)
+foreach(l avformat avcodec swscale swresample avutil x264 dav1d SvtAv1Enc)
     # Las rutas de búsqueda de Android excluyen todo lo ajeno al NDK, de ahí NO_CMAKE_FIND_ROOT_PATH.
     find_library(LIB_${l} NAMES ${l} lib${l}.a lib${l} PATHS "${MFMX_FFMPEG}/lib"
                  NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)

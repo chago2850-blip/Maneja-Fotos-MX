@@ -5,12 +5,28 @@ import QtQuick.Layouts
 
 Cuadro {
     id: raiz
-    signal elegido(int alto, int calidad, bool rapido)
+    signal elegido(int alto, int calidad, bool rapido, bool av1)
     property int alto: 1080
     property int calidad: 20
     // En el teléfono x264 tarda y calienta; en la computadora conviene la mejor calidad.
     property bool rapido: Editor.movil
+    property bool av1: false
     titulo: qsTr("Exportar video")
+
+    Rotulo { text: qsTr("Tipo de video") }
+    Flow {
+        Layout.fillWidth: true
+        spacing: 5
+        Repeater {
+            model: [[qsTr("H.264, se ve en todos lados"), false], [qsTr("AV1, más ligero"), true]]
+            Boton {
+                required property var modelData
+                text: modelData[0]
+                checked: raiz.av1 === modelData[1]
+                onClicked: raiz.av1 = modelData[1]
+            }
+        }
+    }
 
     Rotulo { text: qsTr("Resolución") }
     Flow {
@@ -55,6 +71,7 @@ Cuadro {
         }
     }
     Interruptor {
+        visible: !raiz.av1
         text: Editor.movil ? qsTr("Usar el codificador del teléfono") : qsTr("Usar la tarjeta gráfica")
         valor: raiz.rapido
         onCambio: v => raiz.rapido = v
@@ -62,13 +79,14 @@ Cuadro {
     Rotulo {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: raiz.rapido ? qsTr("Es más rápido. Si tu equipo no lo permite, se usa el procesador.")
+        text: raiz.av1 ? qsTr("Ocupa cerca de la mitad, pero tarda más y los equipos de antes de 2020 quizá no lo reproduzcan.")
+                       : raiz.rapido ? qsTr("Es más rápido. Si tu equipo no lo permite, se usa el procesador.")
                           : qsTr("Se usa el procesador: tarda más y da la mejor calidad para el mismo tamaño.")
     }
     Rotulo {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: qsTr("MP4 con H.264 y AAC, %1 de duración, sin marca de agua.").arg(Editor.reloj(Editor.duracion))
+        text: qsTr("MP4 con %1 y AAC, %2 de duración, sin marca de agua.").arg(raiz.av1 ? "AV1" : "H.264").arg(Editor.reloj(Editor.duracion))
     }
     RowLayout {
         Layout.topMargin: 6
@@ -79,7 +97,7 @@ Cuadro {
             text: qsTr("Elegir dónde guardarlo")
             onClicked: {
                 raiz.close()
-                raiz.elegido(raiz.alto, raiz.calidad, raiz.rapido)
+                raiz.elegido(raiz.alto, raiz.calidad, raiz.rapido, raiz.av1)
             }
         }
     }

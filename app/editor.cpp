@@ -1903,21 +1903,24 @@ static QString conExtension(QString ruta, const QString &extension)
     return ruta;
 }
 
-void Editor::exportar(const QUrl &archivo, int alto, int calidad, bool rapido)
+void Editor::exportar(const QUrl &archivo, int alto, int calidad, bool rapido, bool av1)
 {
     AjustesVideo a;
     a.tamano = tamanoPara(alto);
     a.calidad = calidad;
-    a.preferirEquipo = rapido;
+    a.preferirEquipo = rapido && !av1;
+    a.av1 = av1;
+    if (movil())
+        a.velocidad = QStringLiteral("veryfast");
     const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".mp4"));
-    iniciarExportacion(ruta, QStringLiteral("video"), [p = m_p, ruta, a](QOffscreenSurface *s, const auto &avance) {
+    encargar(ruta, QStringLiteral("video"), [p = m_p, ruta, a](QOffscreenSurface *s, const auto &avance) {
         return mf::exportar(p, ruta, a, s, avance);
     });
 }
 
 void Editor::exportarImagenes(const QUrl &destino, int alto, const QString &formato)
 {
-    if (m_exportacion || !cuenta())
+    if (!cuenta())
         return;
     AjustesImagenes a;
     a.tamano = tamanoPara(alto);
@@ -1930,7 +1933,7 @@ void Editor::exportarImagenes(const QUrl &destino, int alto, const QString &form
             return;
         }
     }
-    iniciarExportacion(ruta, QStringLiteral("imagenes"), [p = m_p, ruta, a](QOffscreenSurface *s, const auto &avance) {
+    encargar(ruta, QStringLiteral("imagenes"), [p = m_p, ruta, a](QOffscreenSurface *s, const auto &avance) {
         return mf::exportarImagenes(p, ruta, a, s, avance);
     });
 }
@@ -1938,30 +1941,66 @@ void Editor::exportarImagenes(const QUrl &destino, int alto, const QString &form
 void Editor::exportarRespaldo(const QUrl &archivo)
 {
     const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".zip"));
-    iniciarExportacion(ruta, QStringLiteral("respaldo"), [p = m_p, ruta](QOffscreenSurface *, const auto &avance) {
+    encargar(ruta, QStringLiteral("respaldo"), [p = m_p, ruta](QOffscreenSurface *, const auto &avance) {
         return mf::exportarRespaldo(p, ruta, avance);
     });
 }
 
-void Editor::iniciarExportacion(const QString &ruta, const QString &tipo, HiloExportacion::Trabajo trabajo)
+void Editor::encargar(const QString &ruta, const QString &tipo, HiloExportacion::Trabajo trabajo)
 {
-    if (m_exportacion || !cuenta())
+    if (!cuenta())
         return;
     if (m_perdidos) {
         emit aviso(tr("Faltan archivos en este pase. Búscalos antes de exportar."), true);
         return;
     }
+    // Dos encargos al mismo archivo se estorbarían: el que espera se cambia por el nuevo.
+    m_encargos.removeIf([&](const Encargo &e) { return e.ruta == ruta && e.estado != Encargo::EnCurso; });
+    if (std::any_of(m_encargos.cbegin(), m_encargos.cend(), [&](const Encargo &e) { return e.ruta == ruta; })) {
+        emit aviso(tr("Ese archivo se está exportando ahora. Elige otro nombre."), true);
+        return;
+    }
     pausar();
+    m_encargos.append({nuevoId(), ruta, tipo, std::move(trabajo), Encargo::EnEspera, {}});
+    emit exportacionesCambio();
+    siguienteExportacion();
+}
+
+void Editor::siguienteExportacion()
+{
+    if (m_exportacion)
+        return;
+    const auto e = std::find_if(m_encargos.begin(), m_encargos.end(), [](const Encargo &x) { return x.estado == Encargo::EnEspera; });
+    if (e == m_encargos.end())
+        return;
+    e->estado = Encargo::EnCurso;
     m_avance = 0;
-    m_exportacion = std::make_unique<HiloExportacion>(std::move(trabajo));
+    m_trabajado = 0;
+    m_enPausa = false;
+    m_relojExportacion.start();
+    m_exportacion = std::make_unique<HiloExportacion>(std::move(e->trabajo));
+    e->trabajo = nullptr;
     connect(m_exportacion.get(), &HiloExportacion::avance, this, [this](double v) {
         m_avance = v;
         emit exportacionCambio();
     });
-    connect(m_exportacion.get(), &QThread::finished, this, [this, ruta, tipo] {
+    connect(m_exportacion.get(), &QThread::finished, this, [this, id = e->id] {
         const ResultadoExportacion r = m_exportacion->resultado;
         m_exportacion.reset();
+        m_enPausa = false;
+        const auto x = std::find_if(m_encargos.begin(), m_encargos.end(), [&](const Encargo &y) { return y.id == id; });
+        QString ruta, tipo;
+        if (x != m_encargos.end()) {
+            ruta = x->ruta;
+            tipo = x->tipo;
+            x->estado = r.bien ? Encargo::Lista : Encargo::Fallida;
+            x->error = r.error;
+            if (r.cancelada)
+                m_encargos.erase(x);
+        }
+        siguienteExportacion();
         emit exportacionCambio();
+        emit exportacionesCambio();
         if (r.bien)
             emit exportacionLista(ruta.startsWith(u"content:") ? QUrl(ruta) : QUrl::fromLocalFile(ruta), tipo);
         else if (!r.cancelada)
@@ -1969,12 +2008,51 @@ void Editor::iniciarExportacion(const QString &ruta, const QString &tipo, HiloEx
     });
     m_exportacion->start(QThread::LowPriority);
     emit exportacionCambio();
+    emit exportacionesCambio();
 }
 
-void Editor::cancelarExportacion()
+double Editor::restante() const
 {
-    if (m_exportacion)
-        m_exportacion->cancelar();
+    const double ms = double(m_trabajado + (m_enPausa || !m_exportacion ? 0 : m_relojExportacion.elapsed()));
+    return m_avance < 0.01 || ms < 2000 ? -1 : ms * (1 - m_avance) / m_avance / 1000;
+}
+
+QVariantList Editor::listaExportaciones() const
+{
+    static const char *const estados[] = {"espera", "curso", "lista", "fallida"};
+    QVariantList r;
+    for (const Encargo &e : m_encargos) {
+        const QUrl url = e.ruta.startsWith(u"content:") ? QUrl(e.ruta) : QUrl::fromLocalFile(e.ruta);
+        r.append(QVariantMap{{"id", e.id}, {"nombre", QFileInfo(url.path()).fileName()}, {"archivo", url}, {"tipo", e.tipo},
+                             {"estado", QLatin1String(estados[e.estado])}, {"error", e.error}});
+    }
+    return r;
+}
+
+void Editor::pausarExportacion(bool si)
+{
+    if (!m_exportacion || si == m_enPausa)
+        return;
+    m_enPausa = si;
+    if (si)
+        m_trabajado += m_relojExportacion.elapsed();
+    else
+        m_relojExportacion.restart();
+    m_exportacion->pausar(si);
+    emit exportacionCambio();
+}
+
+void Editor::quitarExportacion(const QString &id)
+{
+    const auto e = std::find_if(m_encargos.begin(), m_encargos.end(), [&](const Encargo &x) { return x.id == id; });
+    if (e == m_encargos.end())
+        return;
+    if (e->estado == Encargo::EnCurso) {
+        m_exportacion->cancelar(); // sale de la lista cuando el hilo termina
+        return;
+    }
+    m_encargos.erase(e);
+    emit exportacionesCambio();
 }
 
 } // namespace mf

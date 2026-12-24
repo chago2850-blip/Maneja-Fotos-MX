@@ -280,9 +280,23 @@ HiloExportacion::HiloExportacion(Trabajo t, QObject *padre)
 {
 }
 
+void HiloExportacion::cancelar()
+{
+    QMutexLocker l(&m_mutex);
+    m_cancelar = true;
+    m_seguir.wakeAll();
+}
+
+void HiloExportacion::pausar(bool si)
+{
+    QMutexLocker l(&m_mutex);
+    m_pausa = si;
+    m_seguir.wakeAll();
+}
+
 HiloExportacion::~HiloExportacion()
 {
-    m_cancelar = true;
+    cancelar();
     wait();
 }
 
@@ -294,6 +308,9 @@ void HiloExportacion::run()
             previo = f;
             emit avance(f);
         }
+        QMutexLocker l(&m_mutex);
+        while (m_pausa && !m_cancelar)
+            m_seguir.wait(&m_mutex);
         return !m_cancelar;
     });
 }

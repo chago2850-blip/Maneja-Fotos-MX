@@ -223,10 +223,50 @@ private slots:
         QCOMPARE(m->tamano, QSize(180, 320));
         // Cancelar no deja archivos a medias.
         e.exportar(QUrl::fromLocalFile(m_dir.filePath("cancelado.mp4")), 1080, 20);
-        e.cancelarExportacion();
+        e.quitarExportacion(e.listaExportaciones().last().toMap()["id"].toString());
         QVERIFY(QTest::qWaitFor([&] { return !e.exportando(); }, 60000));
         QCOMPARE(lista.size(), 1);
         QVERIFY(QDir(m_dir.path()).entryList({"cancelado*"}).isEmpty());
+    }
+
+    void filaDeExportaciones()
+    {
+        Editor e(nullptr);
+        e.importar({m_fotos[0], m_fotos[1]});
+        QVERIFY(esperarImportacion(e, 2));
+        e.cambiarDiapositiva("duracion", 1.0);
+        e.aplicarATodas("duracion");
+        QSignalSpy lista(&e, &Editor::exportacionLista), aviso(&e, &Editor::aviso);
+        e.exportar(QUrl::fromLocalFile(m_dir.filePath("uno.mp4")), 180, 28);
+        e.pausarExportacion(true);
+        QTest::qWait(300); // termina el cuadro que estaba haciendo
+        const double quieto = e.avance();
+        // En pausa no avanza, y lo que se edite no toca lo ya encargado.
+        e.exportar(QUrl::fromLocalFile(m_dir.filePath("dos.mp4")), 180, 28, false, true);
+        e.elegirDiapositiva(1);
+        e.quitarDiapositiva();
+        e.exportar(QUrl::fromLocalFile(m_dir.filePath("tres.mp4")), 180, 28);
+        QCOMPARE(e.listaExportaciones().size(), 3);
+        QTest::qWait(300);
+        QCOMPARE(e.avance(), quieto);
+        QVERIFY(lista.isEmpty());
+        e.pausarExportacion(false);
+        QVERIFY(QTest::qWaitFor([&] { return lista.size() + aviso.size() == 3; }, 60000));
+        QVERIFY2(aviso.isEmpty(), aviso.isEmpty() ? "" : qPrintable(aviso[0][0].toString()));
+        QVERIFY(!e.exportando());
+        for (const auto &[nombre, codigo, dura] : {std::tuple("uno", "avc1", 1.5), {"dos", "av01", 1.5}, {"tres", "avc1", 1.0}}) {
+            const QString ruta = m_dir.filePath(QString::fromLatin1(nombre) + ".mp4");
+            const auto m = analizarMedio(ruta, nullptr);
+            QVERIFY(m);
+            QVERIFY2(std::abs(aSegundos(m->duracion) - dura) < 0.1, qPrintable(QString::number(aSegundos(m->duracion))));
+            QFile f(ruta);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QVERIFY2(f.readAll().contains(codigo), nombre);
+            // Se lee de vuelta con el color de la primera foto.
+            bool cambio = false;
+            const QColor c = LectorVideo(ruta).en(0, {320, 180}, &cambio).pixelColor(160, 90);
+            QVERIFY2(std::abs(c.red() - 200) < 12 && c.green() < 60, qPrintable(c.name()));
+        }
     }
 
     void pistasDeAudio()

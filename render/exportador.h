@@ -4,10 +4,11 @@
 #include "almacen.h"
 #include "medios/codificador.h"
 
+#include <QMutex>
 #include <QOffscreenSurface>
 #include <QThread>
+#include <QWaitCondition>
 
-#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -64,7 +65,8 @@ public:
     using Trabajo = std::function<ResultadoExportacion(QOffscreenSurface *, const std::function<bool(double)> &)>;
     explicit HiloExportacion(Trabajo t, QObject *padre = nullptr);
     ~HiloExportacion() override;
-    void cancelar() { m_cancelar = true; }
+    void cancelar();
+    void pausar(bool si); // al reanudar sigue donde iba
     ResultadoExportacion resultado; // válido al emitirse finished()
 
 signals:
@@ -76,7 +78,9 @@ protected:
 private:
     Trabajo m_trabajo;
     std::unique_ptr<QOffscreenSurface> m_superficie;
-    std::atomic_bool m_cancelar = false;
+    QMutex m_mutex;
+    QWaitCondition m_seguir;
+    bool m_cancelar = false, m_pausa = false;
 };
 
 } // namespace mf

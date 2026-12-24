@@ -57,7 +57,7 @@ struct Codificador::Interno {
         cv->colorspace = AVCOL_SPC_BT709;
         cv->color_primaries = AVCOL_PRI_BT709;
         cv->color_trc = AVCOL_TRC_BT709;
-        const bool x264 = qstrcmp(nombre, "libx264") == 0;
+        const bool x264 = qstrcmp(nombre, "libx264") == 0, svt = qstrcmp(nombre, "libsvtav1") == 0;
         // Para dar la cabecera antes de tiempo, FFmpeg manda un cuadro de prueba al codificador del teléfono y lo vacía;
         // después de eso los primeros segundos salen sin cuadro clave y no se pueden ver.
         if (qstrcmp(nombre, "h264_mediacodec") != 0 && f->oformat->flags & AVFMT_GLOBALHEADER)
@@ -66,6 +66,11 @@ struct Codificador::Interno {
         if (x264) {
             av_dict_set_int(&op, "crf", a.calidad, 0);
             av_dict_set(&op, "preset", a.velocidad.toLatin1().constData(), 0);
+        } else if (svt) {
+            // Su escala llega a 63: cada punto de x264 equivale a cerca de uno y un tercio. Con 10 bits los degradados no se marcan.
+            cv->pix_fmt = AV_PIX_FMT_YUV420P10LE;
+            av_dict_set_int(&op, "crf", std::clamp(30 + (a.calidad - 20) * 4 / 3, 1, 63), 0);
+            av_dict_set(&op, "preset", a.velocidad == u"medium" ? "7" : "10", 0);
         } else {
             // Los codificadores del equipo no comparten una escala de calidad, pero todos aceptan una tasa de bits.
             const double pixeles = double(cv->width) * cv->height * a.cuadrosNum / a.cuadrosDen;
@@ -202,7 +207,10 @@ Codificador::Codificador(const QString &ruta, const AjustesVideo &a) : d(std::ma
             "No se pudo crear el video");
 
     static const char *const delEquipo[] = {"h264_mediacodec", "h264_videotoolbox", "h264_nvenc", "h264_mf"};
-    if (!(a.preferirEquipo && std::any_of(std::begin(delEquipo), std::end(delEquipo), [&](auto n) { return d->abrirVideo(n, a); }))
+    if (a.av1) {
+        if (!d->abrirVideo("libsvtav1", a))
+            throw Error("AV1 no acepta este tamaño de video");
+    } else if (!(a.preferirEquipo && std::any_of(std::begin(delEquipo), std::end(delEquipo), [&](auto n) { return d->abrirVideo(n, a); }))
         && !d->abrirVideo("libx264", a))
         throw Error("No hay un codificador H.264 que acepte este tamaño");
     d->sv = avformat_new_stream(d->f, nullptr);

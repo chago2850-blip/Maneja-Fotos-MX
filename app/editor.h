@@ -61,6 +61,9 @@ class Editor : public QObject {
     Q_PROPERTY(int importando READ importando NOTIFY importacionCambio)
     Q_PROPERTY(bool exportando READ exportando NOTIFY exportacionCambio)
     Q_PROPERTY(double avance READ avance NOTIFY exportacionCambio)
+    Q_PROPERTY(double restante READ restante NOTIFY exportacionCambio)
+    Q_PROPERTY(bool exportacionEnPausa READ exportacionEnPausa NOTIFY exportacionCambio)
+    Q_PROPERTY(QVariantList exportaciones READ listaExportaciones NOTIFY exportacionesCambio)
     Q_PROPERTY(bool hayRecuperacion READ hayRecuperacion NOTIFY archivoCambio)
     Q_PROPERTY(QVariantList transiciones READ listaTransiciones CONSTANT)
     Q_PROPERTY(QVariantList movimientos READ listaMovimientos CONSTANT)
@@ -115,6 +118,9 @@ public:
     int perdidos() const { return m_perdidos; }
     int importando() const { return m_importando; }
     bool exportando() const { return bool(m_exportacion); }
+    double restante() const; // segundos que faltan; menos de 0 si todavía no se sabe
+    bool exportacionEnPausa() const { return m_enPausa; }
+    QVariantList listaExportaciones() const;
     double avance() const { return m_avance; }
     bool hayRecuperacion() const { return m_hayRecuperacion; }
     static QVariantList listaTransiciones();
@@ -201,11 +207,12 @@ public:
     Q_INVOKABLE void irA(double segundos);
     Q_INVOKABLE void latir(); // una vez por cuadro de pantalla mientras se reproduce
 
-    Q_INVOKABLE void exportar(const QUrl &archivo, int alto, int calidad, bool rapido = false);
+    Q_INVOKABLE void exportar(const QUrl &archivo, int alto, int calidad, bool rapido = false, bool av1 = false);
     // `destino` es una carpeta, o un ZIP en Android.
     Q_INVOKABLE void exportarImagenes(const QUrl &destino, int alto, const QString &formato);
     Q_INVOKABLE void exportarRespaldo(const QUrl &archivo);
-    Q_INVOKABLE void cancelarExportacion();
+    Q_INVOKABLE void pausarExportacion(bool si);
+    Q_INVOKABLE void quitarExportacion(const QString &id); // si está en curso, la cancela
 
     // Esquinas de una capa en fracciones del lienzo, para los controles en pantalla.
     Q_INVOKABLE QVariantList contorno(int capa) const;
@@ -221,7 +228,8 @@ signals:
     void reproduccionCambio();
     void muestraCambio();
     void importacionCambio();
-    void exportacionCambio();
+    void exportacionCambio();    // avance de la que está en curso
+    void exportacionesCambio(); // la lista
     void cambioRitmo();
     void cambioGrabacion();
     void aviso(const QString &texto, bool problema);
@@ -273,10 +281,22 @@ private:
     qint64 m_posicion = 0;
     int m_perdidos = 0, m_importando = 0;
     QSet<QString> m_idsPerdidos;
-    void iniciarExportacion(const QString &ruta, const QString &tipo, HiloExportacion::Trabajo trabajo);
+    // Cada exportación guarda una copia del pase: se puede seguir editando mientras espera su turno.
+    struct Encargo {
+        QString id, ruta, tipo;
+        HiloExportacion::Trabajo trabajo;
+        enum { EnEspera, EnCurso, Lista, Fallida } estado = EnEspera;
+        QString error;
+    };
+    void encargar(const QString &ruta, const QString &tipo, HiloExportacion::Trabajo trabajo);
+    void siguienteExportacion();
     QSize tamanoPara(int alto) const; // `alto` es el lado menor, para que 1080 signifique lo mismo en vertical
     void abrirRespaldo(const QString &ruta);
     std::unique_ptr<HiloExportacion> m_exportacion;
+    QList<Encargo> m_encargos;
+    bool m_enPausa = false;
+    QElapsedTimer m_relojExportacion;
+    qint64 m_trabajado = 0; // ms antes de la última pausa
     double m_avance = 0;
     QTimer m_autoguardado;
     QString m_carpetaAuto;

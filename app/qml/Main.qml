@@ -53,7 +53,8 @@ ApplicationWindow {
     Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: "Ctrl+Shift+S"; onTriggered: guardarComo.open() }
     Action { id: aBuscar; text: qsTr("Buscar archivos perdidos…"); enabled: Editor.perdidos > 0; onTriggered: carpetaPerdidos.open() }
     Action { id: aArmar; text: qsTr("Armar el pase…"); enabled: Editor.cuenta > 0; onTriggered: armar.open() }
-    Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0 && !Editor.exportando; onTriggered: exportar.open() }
+    Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0; onTriggered: exportar.open() }
+    Action { id: aExportaciones; text: qsTr("Ver exportaciones"); enabled: Editor.exportaciones.length > 0; onTriggered: exportaciones.open() }
     Action { id: aImagenes; text: qsTr("Exportar imágenes…"); enabled: aExportar.enabled; onTriggered: imagenes.open() }
     Action { id: aRespaldo; text: qsTr("Respaldar con fotos y música…"); enabled: aExportar.enabled; onTriggered: respaldo.open() }
     Action { id: aAcerca; text: qsTr("Acerca de Maneja-Fotos-MX"); onTriggered: acerca.open() }
@@ -93,6 +94,7 @@ ApplicationWindow {
                     OpcionMenu { action: aExportar }
                     OpcionMenu { action: aImagenes }
                     OpcionMenu { action: aRespaldo }
+                    OpcionMenu { action: aExportaciones }
                     OpcionMenu { action: aAcerca }
                 }
             }
@@ -131,6 +133,13 @@ ApplicationWindow {
                         }
                     }
                 }
+            }
+            Boton {
+                visible: Editor.exportando
+                icono: Editor.exportacionEnPausa ? "pausa" : ""
+                text: qsTr("%1 %").arg(Math.floor(Editor.avance * 100))
+                ayuda: qsTr("Ver exportaciones")
+                onClicked: exportaciones.open()
             }
             Boton { principal: true; text: qsTr("Exportar"); enabled: aExportar.enabled; onClicked: exportar.open() }
         }
@@ -275,10 +284,11 @@ ApplicationWindow {
         property int alto
         property int calidad
         property bool rapido
+        property bool av1
         fileMode: FileDialog.SaveFile
         defaultSuffix: "mp4"
         nameFilters: [qsTr("Video MP4") + " (*.mp4)"]
-        onAccepted: Editor.exportar(selectedFile, alto, calidad, rapido)
+        onAccepted: Editor.exportar(selectedFile, alto, calidad, rapido, av1)
     }
     FileDialog { id: imagenMarca; nameFilters: ventana.tiposFoto; onAccepted: Editor.importarMarca(selectedFile) }
     FileDialog { id: respaldo; fileMode: FileDialog.SaveFile; defaultSuffix: "zip"; nameFilters: ventana.tiposZip; onAccepted: Editor.exportarRespaldo(selectedFile) }
@@ -290,7 +300,8 @@ ApplicationWindow {
     DialogoSonidos { id: sonidos }
     DialogoExportar {
         id: exportar
-        onElegido: (alto, calidad, rapido) => {
+        onElegido: (alto, calidad, rapido, av1) => {
+            destino.av1 = av1
             destino.alto = alto
             destino.calidad = calidad
             destino.rapido = rapido
@@ -299,48 +310,7 @@ ApplicationWindow {
     }
 
     // ---------------------------------------------------------- Mensajes
-    Cuadro {
-        id: progreso
-        titulo: qsTr("Exportando")
-        visible: Editor.exportando
-        closePolicy: Popup.NoAutoClose
-        ProgressBar {
-            id: barra
-            Layout.fillWidth: true
-            value: Editor.avance
-            background: Rectangle { implicitHeight: 8; radius: 4; color: Tema.borde }
-            contentItem: Item { Rectangle { width: barra.visualPosition * parent.width; height: parent.height; radius: 4; color: Tema.rosa } }
-        }
-        RowLayout {
-            Rotulo { Layout.fillWidth: true; text: qsTr("%1 % listo").arg(Math.floor(Editor.avance * 100)) }
-            Boton { text: qsTr("Cancelar exportación"); onClicked: Editor.cancelarExportacion() }
-        }
-    }
-    Cuadro {
-        id: listo
-        property url archivo
-        property string tipo
-        titulo: tipo === "imagenes" ? qsTr("Tus imágenes están listas") : tipo === "respaldo" ? qsTr("Tu respaldo está listo") : qsTr("Tu video está listo")
-        Rotulo {
-            visible: listo.tipo === "respaldo"
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            text: qsTr("Tiene el pase y copias de sus fotos, videos y música. Para usarlo en otro equipo, ábrelo desde el menú.")
-        }
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
-            Boton { text: qsTr("Cerrar"); onClicked: listo.close() }
-            Boton {
-                principal: true
-                visible: listo.tipo !== "respaldo"
-                text: listo.tipo === "imagenes" ? qsTr("Ver imágenes") : qsTr("Ver video")
-                onClicked: {
-                    listo.close()
-                    Qt.openUrlExternally(listo.archivo)
-                }
-            }
-        }
-    }
+    DialogoExportaciones { id: exportaciones }
     Cuadro {
         id: sinGuardar
         titulo: qsTr("¿Guardar los cambios de «%1»?").arg(Editor.titulo)
@@ -384,7 +354,7 @@ ApplicationWindow {
             color: Tema.texto
             linkColor: Tema.amarillo
             font.pixelSize: Tema.letra
-            text: qsTr("Pases de diapositivas con fotos, video, música y títulos.<br><br>Es software libre: puedes usarlo, estudiarlo, compartirlo y modificarlo bajo la <b>GPL, versión 3 o posterior</b>. Se entrega sin garantía.<br><br>Usa Qt, FFmpeg, x264 y miniaudio.<br><a href=\"https://github.com/chago2850-blip/Maneja-Fotos-MX\">Código fuente y licencias</a>")
+            text: qsTr("Pases de diapositivas con fotos, video, música y títulos.<br><br>Es software libre: puedes usarlo, estudiarlo, compartirlo y modificarlo bajo la <b>GPL, versión 3 o posterior</b>. Se entrega sin garantía.<br><br>Usa Qt, FFmpeg, x264, SVT-AV1, dav1d y miniaudio.<br><a href=\"https://github.com/chago2850-blip/Maneja-Fotos-MX\">Código fuente y licencias</a>")
             onLinkActivated: l => Qt.openUrlExternally(l)
         }
         Boton { Layout.alignment: Qt.AlignRight; text: qsTr("Cerrar"); onClicked: acerca.close() }
@@ -423,12 +393,19 @@ ApplicationWindow {
         Timer { id: quitar; interval: 7000; onTriggered: nota.opacity = 0 }
     }
     Connections {
+        property int cuantas: 0
         target: Editor
         function onAviso(texto, problema) { nota.decir(texto, problema) }
+        function onExportacionesCambio() {
+            // Se abre sola con cada encargo nuevo; al cerrarla se puede seguir editando.
+            if (Editor.exportaciones.length > cuantas)
+                exportaciones.open()
+            cuantas = Editor.exportaciones.length
+        }
         function onExportacionLista(archivo, tipo) {
-            listo.tipo = tipo
-            listo.archivo = archivo
-            listo.open()
+            if (!exportaciones.visible)
+                nota.decir(tipo === "imagenes" ? qsTr("Tus imágenes están listas.") : tipo === "respaldo" ? qsTr("Tu respaldo está listo.") : qsTr("Tu video está listo."), false)
+            exportaciones.open()
         }
     }
     Component.onCompleted: {

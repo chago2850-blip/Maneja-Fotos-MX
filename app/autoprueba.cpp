@@ -200,6 +200,17 @@ void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
                  d.capas[0].mascara = d.capas[1].id;
              }),
              {{centro, rojo}, {esquina, gris}, {lejos, gris}});
+    if (base.medios.size() > 2 && base.medios[2].tipo == TipoMedio::Video)
+        comparar(QStringLiteral("video como máscara"), pintar("mascara-video", [&](Diapositiva &d) {
+                     Capa v;
+                     v.id = QStringLiteral("video");
+                     v.tipo = TipoCapa::Video;
+                     v.medio = base.medios[2].id;
+                     v.escala = 0.5;
+                     d.capas.append(v);
+                     d.capas[0].mascara = v.id;
+                 }),
+                 {{centro, rojo}, {esquina, gris}, {lejos, gris}});
     comparar(QStringLiteral("máscara invertida"), pintar("mascara-invertida", [&](Diapositiva &d) {
                  d.capas.append(capaColor(Qt::white));
                  d.capas[1].silueta.forma = Forma::Corazon;
