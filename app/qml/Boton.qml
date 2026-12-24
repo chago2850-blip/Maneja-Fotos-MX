@@ -10,6 +10,7 @@ AbstractButton {
     property string ayuda
     property bool principal: false
     property bool plano: false
+    property bool aLaIzquierda: false // en listas
     implicitHeight: Tema.alto
     implicitWidth: Math.max(Tema.alto, fila.implicitWidth + (text ? 24 : 0))
     opacity: enabled ? 1 : 0.38
@@ -27,8 +28,9 @@ AbstractButton {
     contentItem: Item {
         RowLayout {
             id: fila
-            anchors.centerIn: parent
-            width: Math.min(implicitWidth, parent.width)
+            anchors.verticalCenter: parent.verticalCenter
+            x: raiz.aLaIzquierda ? 10 : (parent.width - width) / 2
+            width: Math.min(implicitWidth, parent.width - (raiz.aLaIzquierda ? 20 : 0))
             spacing: 7
             Icono {
                 visible: raiz.icono

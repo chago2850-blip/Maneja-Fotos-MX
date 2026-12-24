@@ -9,6 +9,22 @@ Cuadro {
     signal subir(url archivo)
     titulo: qsTr("Exportaciones")
 
+    // La página para subir de cada red; ahí se elige el video, en la cuenta de la persona.
+    component Sitio: OpcionMenu {
+        property url pagina
+        onTriggered: { Editor.mostrarArchivo(sitios.archivo); Qt.openUrlExternally(pagina) }
+    }
+    MenuApp {
+        id: sitios
+        property url archivo
+        Sitio { text: "YouTube"; pagina: "https://www.youtube.com/upload" }
+        Sitio { text: "Facebook"; pagina: "https://www.facebook.com/" }
+        Sitio { text: "Instagram"; pagina: "https://www.instagram.com/" }
+        Sitio { text: "TikTok"; pagina: "https://www.tiktok.com/upload" }
+        Sitio { text: "Vimeo"; pagina: "https://vimeo.com/upload" }
+        OpcionMenu { text: qsTr("Mi nube…"); onTriggered: raiz.subir(sitios.archivo) }
+    }
+
     Rotulo { visible: Editor.exportaciones.length === 0; text: qsTr("No hay exportaciones.") }
     Repeater {
         model: Editor.exportaciones
@@ -31,21 +47,7 @@ Cuadro {
                 Boton {
                     visible: fila.modelData.estado === "lista" && (Editor.movil || fila.modelData.tipo === "video")
                     text: Editor.movil ? qsTr("Compartir") : qsTr("Publicar")
-                    onClicked: Editor.movil ? Editor.compartir(fila.modelData.archivo) : sitios.popup(this, 0, height + 4)
-                    MenuApp {
-                        id: sitios
-                        Repeater {
-                            // La página para subir de cada red; ahí se elige el video, en la cuenta de la persona.
-                            model: [["YouTube", "https://www.youtube.com/upload"], ["Facebook", "https://www.facebook.com/"], ["Instagram", "https://www.instagram.com/"],
-                                    ["TikTok", "https://www.tiktok.com/upload"], ["Vimeo", "https://vimeo.com/upload"]]
-                            OpcionMenu {
-                                required property var modelData
-                                text: modelData[0]
-                                onTriggered: { Editor.mostrarArchivo(fila.modelData.archivo); Qt.openUrlExternally(modelData[1]) }
-                            }
-                        }
-                        OpcionMenu { text: qsTr("Mi nube…"); onTriggered: raiz.subir(fila.modelData.archivo) }
-                    }
+                    onClicked: Editor.movil ? Editor.compartir(fila.modelData.archivo) : (sitios.archivo = fila.modelData.archivo, sitios.popup(this, 0, height + 4))
                 }
                 Boton {
                     visible: fila.enCurso

@@ -97,7 +97,8 @@ Cuadro {
                 width: ListView.view.width - 10
                 plano: true
                 enabled: !raiz.nube.ocupada && (modelData.carpeta || !raiz.subiendo)
-                icono: modelData.carpeta ? "abrir" : "foto"
+                aLaIzquierda: true
+                icono: modelData.carpeta ? "grupo" : "foto"
                 text: modelData.nombre
                 checked: modelData.direccion in raiz.elegidos
                 onClicked: {
