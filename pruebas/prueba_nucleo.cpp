@@ -6,6 +6,7 @@
 #include "render/iconos.h"
 #include "render/paseweb.h"
 
+#include <QColorSpace>
 #include <QJsonArray>
 #include <QtTest>
 #include <QtCore/private/qzipwriter_p.h>
@@ -317,6 +318,25 @@ private slots:
         const auto leido = Proyecto::deJson(p.aJson(), {}, nullptr);
         QVERIFY(leido);
         QCOMPARE(*leido->diapositivas[1].transicion.propia, t);
+    }
+
+    void videoHdr()
+    {
+        // Mitad gris y mitad rojo de Rec. 2020, a la luz de una hoja blanca: 75 % en HLG y 58 % en PQ.
+        for (const char *cual : {"hlg", "pq"}) {
+            LectorVideo v(QStringLiteral(DATOS "/hdr-%1.mp4").arg(QLatin1String(cual)));
+            bool cambio = false;
+            const QImage im = v.en(0, {128, 64}, &cambio);
+            QCOMPARE(im.size(), QSize(128, 64));
+            const QColor gris = im.pixelColor(30, 32), rojo = im.pixelColor(98, 32);
+            QVERIFY2(std::abs(gris.red() - 231) <= 3 && std::abs(gris.red() - gris.green()) <= 2 && std::abs(gris.red() - gris.blue()) <= 2,
+                     qPrintable(gris.name()));
+            QVERIFY2(rojo.red() > 225 && rojo.green() < 8 && rojo.blue() < 8, qPrintable(rojo.name()));
+            v.usarGamaAmplia(true);
+            const QImage amplia = v.en(0, {128, 64}, &cambio);
+            QVERIFY(cambio && amplia.colorSpace() == QColorSpace(QColorSpace::DisplayP3));
+            QVERIFY(std::abs(amplia.pixelColor(30, 32).red() - 231) <= 3);
+        }
     }
 
     void botonesDelPase()

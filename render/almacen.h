@@ -29,7 +29,7 @@ public:
     ~Almacen() override;
 
     Textura imagen(const Medio &m, int lado, bool esperar, bool gamaAmplia = false);
-    Textura video(const QString &capa, const Medio &m, qint64 t, QSize maximo, bool esperar, bool fundir = false);
+    Textura video(const QString &capa, const Medio &m, qint64 t, QSize maximo, bool esperar, bool fundir = false, bool gamaAmplia = false);
     Textura texto(const EstiloTexto &e, QSizeF lienzo, double detalle);
     // Tamaño del texto en píxeles del lienzo.
     static QSizeF medirTexto(const EstiloTexto &e, QSizeF lienzo);
@@ -47,7 +47,7 @@ private:
     };
     struct Lector;
     void guardar(const QString &clave, const Textura &t);
-    void decodificar(const std::shared_ptr<Lector> &l, const Medio &m, qint64 t, QSize maximo, bool fundir);
+    void decodificar(const std::shared_ptr<Lector> &l, const Medio &m, qint64 t, QSize maximo, bool fundir, bool gamaAmplia);
 
     QMutex m_mutex;
     QHash<QString, Guardada> m_cache;

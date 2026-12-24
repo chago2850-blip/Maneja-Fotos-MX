@@ -327,7 +327,7 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
             const qint64 fin = c.salida > 0 ? std::min(c.salida, m->duracion) : m->duracion;
             tm = std::clamp<qint64>(tm, 0, std::max<qint64>(0, fin - 1)); // al terminar, se queda el último cuadro
             tex = m_almacen->video(c.id, *m, tm, completo.toSize().expandedTo({2, 2}), m_esperar,
-                                     c.mezclarCuadros && std::abs(c.velocidad * c.ritmo.en(t)) < 1);
+                                     c.mezclarCuadros && std::abs(c.velocidad * c.ritmo.en(t)) < 1, p.gamaAmplia);
             clave = c.id;
         } else {
             tex = m_almacen->imagen(*m, int(std::max(completo.width(), completo.height())), m_esperar, p.gamaAmplia);

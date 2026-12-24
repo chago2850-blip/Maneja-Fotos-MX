@@ -158,12 +158,13 @@ Textura Almacen::imagen(const Medio &m, int lado, bool esperar, bool gamaAmplia)
     return {};
 }
 
-void Almacen::decodificar(const std::shared_ptr<Lector> &lector, const Medio &m, qint64 t, QSize maximo, bool fundir)
+void Almacen::decodificar(const std::shared_ptr<Lector> &lector, const Medio &m, qint64 t, QSize maximo, bool fundir, bool gamaAmplia)
 {
     QMutexLocker uso(&lector->uso);
     try {
         if (!lector->video)
             lector->video = std::make_unique<LectorVideo>(m.ruta);
+        lector->video->usarGamaAmplia(gamaAmplia);
         bool cambio = false;
         const QImage im = fundir ? lector->video->entre(t, maximo, &cambio) : lector->video->en(t, maximo, &cambio);
         QMutexLocker l(&m_mutex);
@@ -176,9 +177,9 @@ void Almacen::decodificar(const std::shared_ptr<Lector> &lector, const Medio &m,
     }
 }
 
-Textura Almacen::video(const QString &capa, const Medio &m, qint64 t, QSize maximo, bool esperar, bool fundir)
+Textura Almacen::video(const QString &capa, const Medio &m, qint64 t, QSize maximo, bool esperar, bool fundir, bool gamaAmplia)
 {
-    const QString clave = capa + u'@' + m.ruta;
+    const QString clave = capa + u'@' + m.ruta + (gamaAmplia ? u"p3" : u"");
     QMutexLocker l(&m_mutex);
     std::shared_ptr<Lector> &r = m_videos[clave];
     if (!r)
@@ -188,7 +189,7 @@ Textura Almacen::video(const QString &capa, const Medio &m, qint64 t, QSize maxi
         return lector->ultima;
     if (esperar) {
         l.unlock();
-        decodificar(lector, m, t, maximo, fundir);
+        decodificar(lector, m, t, maximo, fundir, gamaAmplia);
         l.relock();
         return lector->ultima;
     }
@@ -197,13 +198,13 @@ Textura Almacen::video(const QString &capa, const Medio &m, qint64 t, QSize maxi
         lector->maximo = maximo;
         if (!lector->ocupado) {
             lector->ocupado = true;
-            m_hilos.start([this, lector, m, fundir] {
+            m_hilos.start([this, lector, m, fundir, gamaAmplia] {
                 while (true) {
                     m_mutex.lock();
                     const qint64 t = lector->pedido;
                     const QSize maximo = lector->maximo;
                     m_mutex.unlock();
-                    decodificar(lector, m, t, maximo, fundir);
+                    decodificar(lector, m, t, maximo, fundir, gamaAmplia);
                     QMutexLocker l(&m_mutex);
                     if (lector->falla || (lector->pedido == t && lector->maximo == maximo)) {
                         lector->ocupado = false;

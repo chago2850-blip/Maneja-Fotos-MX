@@ -32,6 +32,8 @@ class LectorVideo {
 public:
     explicit LectorVideo(const QString &ruta); // lanza ff::Error
     ~LectorVideo();
+    // Entrega los videos HDR o de gama amplia en Display P3 (y la imagen lo dice) en lugar de sRGB.
+    void usarGamaAmplia(bool si);
     // Imagen RGBA que cabe en `maximo`. `cambio` indica si difiere de la entrega anterior.
     const QImage &en(qint64 t, QSize maximo, bool *cambio);
     // Igual, pero funde el cuadro con el siguiente según lo que falte para llegar a él.

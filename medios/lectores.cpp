@@ -2,6 +2,7 @@
 #include "lectores.h"
 #include "ff.h"
 #include "nucleo/archivo.h"
+#include "rango.h"
 
 #define LIBRAW_NODLL
 #include <libraw/libraw.h>
@@ -438,6 +439,9 @@ struct LectorVideo::Interno {
     Escala escala;
     int giro = 0;
 
+    Rango rango;
+    bool gamaAmplia = false;
+
     explicit Interno(const QString &ruta) : f(ruta, AVMEDIA_TYPE_VIDEO, 0) { giro = giroDe(f.pista); }
 
     static qint64 pts(const AVFrame *c)
@@ -465,8 +469,9 @@ struct LectorVideo::Interno {
         destino = destino.expandedTo({2, 2});
         const QSize crudo = giro % 180 ? destino.transposed() : destino;
 
+        const bool especial = Rango::hace(c);
         escala.reset(sws_getCachedContext(escala.release(), c->width, c->height, AVPixelFormat(c->format),
-                                          crudo.width(), crudo.height(), AV_PIX_FMT_RGBA, SWS_BICUBIC, nullptr,
+                                          crudo.width(), crudo.height(), especial ? AV_PIX_FMT_RGBA64LE : AV_PIX_FMT_RGBA, SWS_BICUBIC, nullptr,
                                           nullptr, nullptr));
         if (!escala)
             throw Error("No se pudo convertir el video");
@@ -475,16 +480,27 @@ struct LectorVideo::Interno {
         const bool completo = c->color_range == AVCOL_RANGE_JPEG;
         sws_setColorspaceDetails(escala.get(), sws_getCoefficients(matriz), completo, sws_getCoefficients(SWS_CS_DEFAULT),
                                  1, 0, 1 << 16, 1 << 16);
-        QImage im(crudo, QImage::Format_RGBA8888);
+        QImage im(crudo, especial ? QImage::Format_RGBA64 : QImage::Format_RGBA8888);
         uint8_t *planos[4] = {im.bits()};
         int pasos[4] = {int(im.bytesPerLine())};
         revisar(sws_scale(escala.get(), c->data, c->linesize, 0, c->height, planos, pasos), "No se pudo convertir el video");
+        if (especial)
+            im = rango.convertir(c, im, gamaAmplia);
         return giro ? im.transformed(QTransform().rotate(giro)) : im;
     }
 };
 
 LectorVideo::LectorVideo(const QString &ruta) : d(std::make_unique<Interno>(ruta)) {}
 LectorVideo::~LectorVideo() = default;
+
+void LectorVideo::usarGamaAmplia(bool si)
+{
+    if (si == d->gamaAmplia)
+        return;
+    d->gamaAmplia = si;
+    d->maximoPrevio = {}; // para que el cuadro actual se convierta otra vez
+    d->ptsSiguiente = AV_NOPTS_VALUE;
+}
 
 const QImage &LectorVideo::en(qint64 t, QSize maximo, bool *cambio)
 {
@@ -540,6 +556,7 @@ const QImage &LectorVideo::entre(qint64 t, QSize maximo, bool *cambio)
     }
     if (d->fundida.size() != d->imagen.size() || !d->fundida.isDetached())
         d->fundida = QImage(d->imagen.size(), QImage::Format_RGBA8888);
+    d->fundida.setColorSpace(d->imagen.colorSpace());
     for (int y = 0; y < d->imagen.height(); ++y) {
         const uchar *p = d->imagen.constScanLine(y), *q = d->siguiente.constScanLine(y);
         uchar *s = d->fundida.scanLine(y);
