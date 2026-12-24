@@ -12,6 +12,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPermissions>
 #include <QPolygonF>
 #include <QRegularExpression>
@@ -31,6 +34,7 @@ Editor::Editor(QObject *padre) : QObject(padre), m_miniaturas(new Miniaturas)
     m_carpetaAuto = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(m_carpetaAuto);
     leerTemas();
+    m_transiciones = QJsonDocument::fromJson(QSettings().value(QStringLiteral("transiciones")).toString().toUtf8()).array();
     m_p = Proyecto::nuevo();
     m_autoguardado.setSingleShot(true);
     m_autoguardado.setInterval(4000);
@@ -172,6 +176,7 @@ void Editor::refrescar()
     QHash<QString, QString> nombres;
     for (const TipoTransicion &t : mf::transiciones())
         nombres[QLatin1String(t.id)] = QCoreApplication::translate("Transiciones", t.nombre);
+    nombres[QStringLiteral("propia")] = tr("Tu transición");
     QList<Modelo::Fila> filas;
     QHash<QString, std::pair<Diapositiva, int>> revisiones;
     const QList<qint64> inicios = m_p.inicios();
@@ -193,7 +198,8 @@ void Editor::refrescar()
                              {"duracion", aSegundos(x.duracion)},
                              {"inicio", aSegundos(inicios[i])},
                              {"transicion", x.transicion.tipo},
-                             {"nombreTransicion", nombres.value(x.transicion.tipo, x.transicion.tipo)},
+                             {"nombreTransicion", x.transicion.propia && x.transicion.tipo == u"propia" && !x.transicion.propia->nombre.isEmpty()
+                                                       ? x.transicion.propia->nombre : nombres.value(x.transicion.tipo, x.transicion.tipo)},
                              {"solape", aSegundos(m_p.solape(i))},
                              {"falta", falta},
                              {"video", video},
@@ -833,6 +839,7 @@ QVariantMap Editor::diapositiva() const
             {"fondo", x.fondo},
             {"transicion", x.transicion.tipo},
             {"duracionTransicion", aSegundos(x.transicion.duracion)},
+            {"propia", x.transicion.propia ? x.transicion.propia->aJson().toVariantMap() : QVariantMap()},
             {"solape", aSegundos(m_p.solape(m_actual))}};
 }
 
@@ -870,6 +877,7 @@ void Editor::aplicarATodas(const QString &campo)
     for (Diapositiva &o : m_p.diapositivas) {
         if (campo == u"transicion") {
             o.transicion.tipo = modelo.transicion.tipo;
+            o.transicion.propia = modelo.transicion.propia;
             o.transicion.duracion = modelo.transicion.duracion;
         } else if (campo == u"duracion") {
             // Una diapositiva con video dura lo que dura su video.
@@ -1012,6 +1020,9 @@ QVariantMap Editor::capa() const
             {"mascara", k->mascara},
             {"mascaraLuz", k->mascaraLuz},
             {"mascaraInvertida", k->mascaraInvertida},
+            {"mascaraDesplaza", k->mascaraDesplaza},
+            {"desplaza", v(k->desplaza)},
+            {"mezclarCuadros", k->mezclarCuadros},
             {"forma", int(k->silueta.forma)},
             {"esquinas", k->silueta.esquinas},
             {"suavizado", k->silueta.suavizado},
@@ -1117,6 +1128,9 @@ void Editor::cambiarCapa(const QString &campo, const QVariant &valor)
     else if (campo == u"angulo") k->relleno.angulo = n;
     else if (campo == u"mascara") k->mascara = valor.toString();
     else if (campo == u"mascaraLuz") k->mascaraLuz = valor.toBool();
+    else if (campo == u"mascaraDesplaza") k->mascaraDesplaza = valor.toBool();
+    else if (campo == u"desplaza") poner(k->desplaza, std::clamp(n, 0.0, 1.0));
+    else if (campo == u"mezclarCuadros") k->mezclarCuadros = valor.toBool();
     else if (campo == u"mascaraInvertida") k->mascaraInvertida = valor.toBool();
     else if (campo == u"grupo") {
         if (d()->cabeEn(*k, valor.toString()))
@@ -1227,26 +1241,32 @@ QVariantList Editor::listaIconos() const
 //
 // Cada tema es una carpeta con un pase sin fotos y copias de los adornos y la música que usa.
 
-void Editor::leerTemas()
+QVariantList Editor::leerCarpeta(const QString &nombre) const
 {
-    m_temas.clear();
-    const QDir carpeta(m_carpetaAuto + QStringLiteral("/temas"));
+    QVariantList r;
+    const QDir carpeta(m_carpetaAuto + u'/' + nombre);
     for (const QString &id : carpeta.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
         if (const auto t = abrirProyecto(carpeta.filePath(id + QStringLiteral("/tema.mfmx")), nullptr))
-            m_temas.append(QVariantMap{{"id", id}, {"nombre", t->extra["nombreTema"].toString()}});
-    std::sort(m_temas.begin(), m_temas.end(), [](const QVariant &a, const QVariant &b) {
+            r.append(QVariantMap{{"id", id}, {"nombre", t->extra["nombreTema"].toString()}});
+    std::sort(r.begin(), r.end(), [](const QVariant &a, const QVariant &b) {
         return a.toMap()["nombre"].toString().localeAwareCompare(b.toMap()["nombre"].toString()) < 0;
     });
+    return r;
+}
+
+void Editor::leerTemas()
+{
+    m_temas = leerCarpeta(QStringLiteral("temas"));
+    m_estilos = leerCarpeta(QStringLiteral("estilos"));
     emit temasCambio();
 }
 
-bool Editor::guardarTema(const QString &nombre)
+bool Editor::guardarDiseno(Proyecto t, const QString &tipo, const QString &nombre)
 {
-    if (!cuenta() || nombre.trimmed().isEmpty())
+    if (t.diapositivas.isEmpty() || nombre.trimmed().isEmpty())
         return false;
-    Proyecto t = comoTema(m_p);
     t.extra["nombreTema"] = nombre.trimmed();
-    const QString carpeta = m_carpetaAuto + QStringLiteral("/temas/") + nuevoId();
+    const QString carpeta = m_carpetaAuto + u'/' + tipo + u'/' + nuevoId();
     QString error;
     bool bien = QDir().mkpath(carpeta + QStringLiteral("/medios"));
     for (qsizetype i = 0; bien && i < t.medios.size(); ++i) {
@@ -1254,18 +1274,149 @@ bool Editor::guardarTema(const QString &nombre)
         const QString copia = carpeta + QStringLiteral("/medios/%1-%2").arg(i + 1).arg(QFileInfo(m.ruta).fileName());
         bien = QFile::copy(m.ruta, copia);
         if (!bien)
-            error = tr("No se pudo copiar %1 al tema.").arg(QFileInfo(m.ruta).fileName());
+            error = tr("No se pudo copiar %1.").arg(QFileInfo(m.ruta).fileName());
         m.ruta = copia;
     }
     bien = bien && guardarProyecto(t, carpeta + QStringLiteral("/tema.mfmx"), &error);
     if (!bien) {
         QDir(carpeta).removeRecursively();
-        emit aviso(error.isEmpty() ? tr("No se pudo guardar el tema.") : error, true);
+        emit aviso(error.isEmpty() ? tr("No se pudo guardar.") : error, true);
         return false;
     }
     leerTemas();
-    emit aviso(tr("El tema «%1» ya está en tu lista.").arg(nombre.trimmed()), false);
+    emit aviso(tr("«%1» ya está en tu lista.").arg(nombre.trimmed()), false);
     return true;
+}
+
+bool Editor::guardarTema(const QString &nombre) { return guardarDiseno(comoTema(m_p), QStringLiteral("temas"), nombre); }
+
+bool Editor::guardarEstilo(const QString &nombre)
+{
+    if (!d())
+        return false;
+    Proyecto t = m_p;
+    t.diapositivas = {*d()};
+    t.audio.clear();
+    t.marca = {};
+    return guardarDiseno(comoTema(t), QStringLiteral("estilos"), nombre);
+}
+
+void Editor::usarEstilo(const QString &id, bool todas)
+{
+    if (!d() || std::none_of(m_estilos.cbegin(), m_estilos.cend(), [&](const QVariant &e) { return e.toMap()["id"] == id; }))
+        return;
+    QString error;
+    const auto t = abrirProyecto(m_carpetaAuto + QStringLiteral("/estilos/") + id + QStringLiteral("/tema.mfmx"), &error);
+    if (!t) {
+        emit aviso(error, true);
+        return;
+    }
+    const Proyecto nuevo = ponerEstilo(m_p, *t, todas ? -1 : m_actual);
+    if (nuevo == m_p) {
+        emit aviso(tr("Este estilo necesita una foto o un video en la diapositiva."), true);
+        return;
+    }
+    tocar();
+    m_p = nuevo;
+    m_capa = -1;
+    cambiado();
+}
+
+void Editor::borrarDiseno(const QVariantList &lista, const QString &tipo, const QString &id)
+{
+    if (std::none_of(lista.cbegin(), lista.cend(), [&](const QVariant &e) { return e.toMap()["id"] == id; }))
+        return;
+    QDir carpeta(m_carpetaAuto + u'/' + tipo + u'/' + id);
+    carpeta.remove(QStringLiteral("tema.mfmx"));
+    // Los pases que ya lo usan siguen necesitando sus adornos y su música: esos archivos se quedan.
+    carpeta.rmdir(QStringLiteral("medios"));
+    QDir().rmdir(carpeta.path());
+    leerTemas();
+}
+
+void Editor::borrarTema(const QString &id) { borrarDiseno(m_temas, QStringLiteral("temas"), id); }
+void Editor::borrarEstilo(const QString &id) { borrarDiseno(m_estilos, QStringLiteral("estilos"), id); }
+
+// ---------------------------------------------------------------- Transiciones propias
+
+QStringList Editor::listaCortinas() const
+{
+    return {tr("Fundido"), tr("Pasar encima"), tr("Línea"), tr("Círculo"), tr("Rombo"), tr("Reloj"), tr("Manchas")};
+}
+
+QStringList Editor::transicionesPropias() const
+{
+    QStringList r;
+    for (const QJsonValue t : m_transiciones)
+        r.append(t["nombre"].toString());
+    return r;
+}
+
+void Editor::guardarTransiciones()
+{
+    QSettings().setValue(QStringLiteral("transiciones"), QString::fromUtf8(QJsonDocument(m_transiciones).toJson(QJsonDocument::Compact)));
+    emit transicionesPropiasCambio();
+}
+
+void Editor::cambiarTransicion(const QString &campo, const QVariant &valor)
+{
+    Diapositiva *x = d();
+    const double n = valor.toDouble();
+    if (!x || !std::isfinite(n))
+        return;
+    tocar(x->id + QStringLiteral("transicion") + campo);
+    x = d();
+    x->transicion.tipo = QStringLiteral("propia");
+    if (!x->transicion.propia)
+        x->transicion.propia = TransicionPropia();
+    QJsonObject o = x->transicion.propia->aJson();
+    if (const qsizetype punto = campo.indexOf(u'.'); punto > 0) {
+        QJsonObject viaje = o[campo.left(punto)].toObject();
+        viaje[campo.mid(punto + 1)] = n;
+        o[campo.left(punto)] = viaje;
+    } else if (!campo.isEmpty()) {
+        o[campo] = campo == u"cortina" || campo == u"repetir" ? QJsonValue(int(std::lround(n))) : QJsonValue(n);
+    }
+    x->transicion.propia = TransicionPropia::deJson(o);
+    cambiado();
+}
+
+void Editor::guardarTransicion(const QString &nombre)
+{
+    if (!d() || !d()->transicion.propia || nombre.trimmed().isEmpty())
+        return;
+    tocar();
+    d()->transicion.propia->nombre = nombre.trimmed();
+    m_transiciones.append(d()->transicion.propia->aJson());
+    guardarTransiciones();
+    cambiado();
+}
+
+void Editor::usarTransicion(int i)
+{
+    if (!d() || i < 0 || i >= m_transiciones.size())
+        return;
+    tocar();
+    d()->transicion.tipo = QStringLiteral("propia");
+    d()->transicion.propia = TransicionPropia::deJson(m_transiciones[i]);
+    cambiado();
+}
+
+void Editor::borrarTransicion(int i)
+{
+    if (i < 0 || i >= m_transiciones.size())
+        return;
+    m_transiciones.removeAt(i);
+    guardarTransiciones();
+}
+
+void Editor::probarTransicion()
+{
+    if (m_actual < 1)
+        return;
+    pausar();
+    irA(aSegundos(std::max<qint64>(0, m_p.inicio(m_actual) - baseTiempo / 2)));
+    reproducir();
 }
 
 void Editor::usarTema(const QString &id)
@@ -1298,21 +1449,6 @@ void Editor::usarPaseComoTema(const QUrl &archivo)
     m_instante = 0;
     m_posicion = 0;
     cambiado();
-}
-
-void Editor::borrarTema(const QString &id)
-{
-    for (const QVariant &t : std::as_const(m_temas)) {
-        if (t.toMap()["id"] != id)
-            continue;
-        QDir carpeta(m_carpetaAuto + QStringLiteral("/temas/") + id);
-        carpeta.remove(QStringLiteral("tema.mfmx"));
-        // Los pases vestidos con este tema siguen usando sus adornos y su música: esos archivos se quedan.
-        carpeta.rmdir(QStringLiteral("medios"));
-        QDir().rmdir(carpeta.path());
-        break;
-    }
-    leerTemas();
 }
 
 QStringList Editor::listaReglas() const
@@ -2165,13 +2301,14 @@ static QString conExtension(QString ruta, const QString &extension)
     return ruta;
 }
 
-void Editor::exportar(const QUrl &archivo, int alto, int calidad, bool rapido, bool av1)
+void Editor::exportar(const QUrl &archivo, int alto, int calidad, bool rapido, bool av1, bool estela)
 {
     AjustesVideo a;
     a.tamano = tamanoPara(alto);
     a.calidad = calidad;
     a.preferirEquipo = rapido && !av1;
     a.av1 = av1;
+    a.desenfoqueMovimiento = estela;
     if (movil())
         a.velocidad = QStringLiteral("veryfast");
     const QString ruta = conExtension(rutaDe(archivo), QStringLiteral(".mp4"));

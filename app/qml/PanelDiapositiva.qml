@@ -47,6 +47,24 @@ ColumnLayout {
         }
         Boton { text: qsTr("Usar el último estilo en todas"); Layout.fillWidth: true; enabled: Editor.cuenta > 1; onClicked: Editor.darEstiloFoto(estilos.ultimo, true) }
 
+        Plegable {
+            titulo: qsTr("Tus estilos")
+            Rotulo { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Arregla una diapositiva a tu gusto y guarda su diseño para usarlo con otras fotos.") }
+            Repeater {
+                model: Editor.estilosPropios
+                RowLayout {
+                    id: propio
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Boton { Layout.fillWidth: true; text: propio.modelData.nombre; onClicked: Editor.usarEstilo(propio.modelData.id, false) }
+                    Boton { text: qsTr("En todas"); onClicked: Editor.usarEstilo(propio.modelData.id, true) }
+                    Boton { plano: true; icono: "borrar"; ayuda: qsTr("Borrar estilo"); onClicked: Editor.borrarEstilo(propio.modelData.id) }
+                }
+            }
+            Guardar { ejemplo: qsTr("Nombre de tu estilo"); onGuardar: n => Editor.guardarEstilo(n) }
+        }
+
         Seccion { text: qsTr("Transición de entrada") }
         Rotulo {
             visible: Editor.actual === 0
@@ -76,6 +94,54 @@ ColumnLayout {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: qsTr("Aquí durará %1 s: no puede pasar de la mitad de las diapositivas vecinas.").arg((raiz.ficha.solape ?? 0).toFixed(1))
+        }
+        Plegable {
+            id: crear
+            readonly property var t: raiz.ficha.propia ?? ({})
+            readonly property bool propia: raiz.ficha.transicion === "propia"
+            readonly property bool conAngulo: [2, 4, 5].includes(t.cortina)
+            titulo: qsTr("Tus transiciones")
+            usado: propia
+            Repeater {
+                model: Editor.transicionesPropias
+                RowLayout {
+                    id: guardada
+                    required property string modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Boton { Layout.fillWidth: true; text: guardada.modelData; checked: crear.propia && crear.t.nombre === guardada.modelData; onClicked: Editor.usarTransicion(guardada.index) }
+                    Boton { plano: true; icono: "borrar"; ayuda: qsTr("Quitar de tu lista"); onClicked: Editor.borrarTransicion(guardada.index) }
+                }
+            }
+            Boton { visible: !crear.propia; Layout.fillWidth: true; text: qsTr("Crear una transición"); onClicked: Editor.cambiarTransicion("", 0) }
+            ColumnLayout {
+                visible: crear.propia
+                Layout.fillWidth: true
+                spacing: 4
+                Boton { Layout.fillWidth: true; icono: "reproducir"; text: qsTr("Probarla"); enabled: Editor.actual > 0; onClicked: Editor.probarTransicion() }
+                Rotulo { text: qsTr("Cómo se descubre la imagen que entra") }
+                Selector { model: Editor.cortinas; currentIndex: crear.t.cortina ?? 0; Accessible.name: qsTr("Cortina"); onActivated: i => Editor.cambiarTransicion("cortina", i) }
+                Deslizador { visible: crear.conAngulo; nombre: qsTr("Ángulo"); valor: crear.t.angulo ?? 0; de: -180; a: 180; unidad: "°"; neutro: 0; onCambio: v => Editor.cambiarTransicion("angulo", v) }
+                Deslizador { visible: (crear.t.cortina ?? 0) > 1; nombre: qsTr("Orilla difusa"); valor: crear.t.suavidad ?? 0.15; factor: 100; unidad: "%"; neutro: 0.15; onCambio: v => Editor.cambiarTransicion("suavidad", v) }
+                Deslizador { visible: (crear.t.cortina ?? 0) > 1 && crear.t.cortina < 6; nombre: qsTr("Repeticiones"); valor: crear.t.repetir ?? 1; de: 1; a: 20; neutro: 1; onCambio: v => Editor.cambiarTransicion("repetir", Math.round(v)) }
+                Repeater {
+                    model: [["entra", qsTr("De dónde viene la que entra")], ["sale", qsTr("A dónde va la que sale")]]
+                    ColumnLayout {
+                        id: viaje
+                        required property var modelData
+                        readonly property var datos: crear.t[modelData[0]] ?? ({})
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Seccion { text: viaje.modelData[1] }
+                        Deslizador { nombre: qsTr("Horizontal"); valor: viaje.datos.x ?? 0; de: -1; a: 1; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarTransicion(viaje.modelData[0] + ".x", v) }
+                        Deslizador { nombre: qsTr("Vertical"); valor: viaje.datos.y ?? 0; de: -1; a: 1; factor: 100; unidad: "%"; neutro: 0; onCambio: v => Editor.cambiarTransicion(viaje.modelData[0] + ".y", v) }
+                        Deslizador { nombre: qsTr("Escala"); valor: viaje.datos.escala ?? 1; de: 0; a: 4; factor: 100; unidad: "%"; neutro: 1; onCambio: v => Editor.cambiarTransicion(viaje.modelData[0] + ".escala", v) }
+                        Deslizador { nombre: qsTr("Giro"); valor: viaje.datos.giro ?? 0; de: -360; a: 360; unidad: "°"; neutro: 0; onCambio: v => Editor.cambiarTransicion(viaje.modelData[0] + ".giro", v) }
+                    }
+                }
+                Guardar { ejemplo: qsTr("Nombre de tu transición"); onGuardar: n => Editor.guardarTransicion(n) }
+            }
         }
         Boton { text: qsTr("Usar esta transición en todas"); Layout.fillWidth: true; enabled: Editor.cuenta > 1; onClicked: Editor.aplicarATodas("transicion") }
 

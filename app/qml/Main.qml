@@ -287,10 +287,11 @@ ApplicationWindow {
         property int calidad
         property bool rapido
         property bool av1
+        property bool estela
         fileMode: FileDialog.SaveFile
         defaultSuffix: "mp4"
         nameFilters: [qsTr("Video MP4") + " (*.mp4)"]
-        onAccepted: Editor.exportar(selectedFile, alto, calidad, rapido, av1)
+        onAccepted: Editor.exportar(selectedFile, alto, calidad, rapido, av1, estela)
     }
     FileDialog { id: imagenMarca; nameFilters: ventana.tiposFoto; onAccepted: Editor.importarMarca(selectedFile) }
     FileDialog { id: respaldo; fileMode: FileDialog.SaveFile; defaultSuffix: "zip"; nameFilters: ventana.tiposZip; onAccepted: Editor.exportarRespaldo(selectedFile) }
@@ -310,8 +311,9 @@ ApplicationWindow {
     FileDialog { id: paseTema; nameFilters: ventana.tiposProyecto; onAccepted: Editor.usarPaseComoTema(selectedFile) }
     DialogoExportar {
         id: exportar
-        onElegido: (alto, calidad, rapido, av1) => {
+        onElegido: (alto, calidad, rapido, av1, estela) => {
             destino.av1 = av1
+            destino.estela = estela
             destino.alto = alto
             destino.calidad = calidad
             destino.rapido = rapido

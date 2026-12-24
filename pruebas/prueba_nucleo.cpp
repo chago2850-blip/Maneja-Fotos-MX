@@ -277,6 +277,47 @@ private slots:
         QCOMPARE(r, k);
     }
 
+    void transicionesYEstilosPropios()
+    {
+        TransicionPropia t;
+        t.nombre = "Mía";
+        t.cortina = Cortina::Reloj;
+        t.repetir = 4;
+        t.angulo = 45;
+        t.entra = {1, -0.5, 2, 90};
+        QCOMPARE(TransicionPropia::deJson(t.aJson()), t);
+        const auto rara = TransicionPropia::deJson(QJsonObject{{"cortina", 99}, {"repetir", -4}, {"entra", QJsonObject{{"escala", 1e9}}}});
+        QVERIFY(int(rara.cortina) < cuantasCortinas && rara.repetir == 1 && rara.entra.escala <= 8);
+
+        auto diapositiva = [](const char *id, const char *medio) {
+            Diapositiva d;
+            d.id = id;
+            Capa c;
+            c.id = QStringLiteral("c") + id;
+            c.medio = medio;
+            d.capas = {c};
+            return d;
+        };
+        Proyecto estilo, p;
+        estilo.diapositivas = {diapositiva("e", "otra")};
+        estilo.diapositivas[0].fondo = Qt::red;
+        estilo.diapositivas[0].duracion = 2 * baseTiempo;
+        estilo.diapositivas[0].capas[0].silueta.forma = Forma::Corazon;
+        p.diapositivas = {diapositiva("1", "a"), diapositiva("2", "b")};
+        p.diapositivas[1].transicion.propia = t;
+        p.diapositivas[1].transicion.tipo = "propia";
+        const Proyecto una = ponerEstilo(p, comoTema(estilo), 1), todas = ponerEstilo(p, comoTema(estilo), -1);
+        QCOMPARE(una.diapositivas[0], p.diapositivas[0]);
+        QCOMPARE(una.diapositivas[1].fondo, QColor(Qt::red));
+        QCOMPARE(una.diapositivas[1].duracion, p.diapositivas[1].duracion);
+        QCOMPARE(una.diapositivas[1].transicion, p.diapositivas[1].transicion);
+        QCOMPARE(una.diapositivas[1].capas[0].medio, QString("b"));
+        QCOMPARE(todas.diapositivas[0].capas[0].silueta.forma, Forma::Corazon);
+        const auto leido = Proyecto::deJson(p.aJson(), {}, nullptr);
+        QVERIFY(leido);
+        QCOMPARE(*leido->diapositivas[1].transicion.propia, t);
+    }
+
     void textosAutomaticos()
     {
         Proyecto p = pase({3, 3, 3});

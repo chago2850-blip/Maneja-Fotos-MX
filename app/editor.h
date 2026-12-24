@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QJsonArray>
 #include "miniaturas.h"
 #include "modelo.h"
 #include "nucleo/proyecto.h"
@@ -43,6 +44,9 @@ class Editor : public QObject {
     Q_PROPERTY(QStringList ordenesPiezas READ listaOrdenes CONSTANT)
     Q_PROPERTY(QVariantList iconos READ listaIconos CONSTANT)
     Q_PROPERTY(QVariantList temas READ temas NOTIFY temasCambio)
+    Q_PROPERTY(QVariantList estilosPropios READ estilosPropios NOTIFY temasCambio)
+    Q_PROPERTY(QStringList transicionesPropias READ transicionesPropias NOTIFY transicionesPropiasCambio)
+    Q_PROPERTY(QStringList cortinas READ listaCortinas CONSTANT)
     Q_PROPERTY(bool grabando READ grabando NOTIFY cambioGrabacion)
     Q_PROPERTY(double nivelVoz READ nivelVoz NOTIFY posicionCambio)
     Q_PROPERTY(bool buscandoRitmo READ buscandoRitmo NOTIFY cambioRitmo)
@@ -107,6 +111,9 @@ public:
     QStringList listaReglas() const;
     QStringList listaOrdenes() const;
     QVariantList temas() const { return m_temas; }
+    QVariantList estilosPropios() const { return m_estilos; }
+    QStringList transicionesPropias() const;
+    QStringList listaCortinas() const;
     bool grabando() const { return m_grabador.activo(); }
     double nivelVoz() const { return m_grabador.nivel(); }
     bool buscandoRitmo() const { return m_buscandoRitmo; }
@@ -178,6 +185,16 @@ public:
     Q_INVOKABLE void agregarIcono(const QString &icono);
     // Guarda el diseño de este pase para usarlo en otros.
     Q_INVOKABLE bool guardarTema(const QString &nombre);
+    // Lo mismo con el diseño de una sola diapositiva.
+    Q_INVOKABLE bool guardarEstilo(const QString &nombre);
+    Q_INVOKABLE void usarEstilo(const QString &id, bool todas);
+    Q_INVOKABLE void borrarEstilo(const QString &id);
+    // La transición propia de la diapositiva actual. Los campos del viaje llevan punto: «entra.x».
+    Q_INVOKABLE void cambiarTransicion(const QString &campo, const QVariant &valor);
+    Q_INVOKABLE void guardarTransicion(const QString &nombre);
+    Q_INVOKABLE void usarTransicion(int i);
+    Q_INVOKABLE void borrarTransicion(int i);
+    Q_INVOKABLE void probarTransicion();
     Q_INVOKABLE void usarTema(const QString &id);
     Q_INVOKABLE void usarPaseComoTema(const QUrl &archivo);
     Q_INVOKABLE void borrarTema(const QString &id);
@@ -226,7 +243,7 @@ public:
     Q_INVOKABLE void irA(double segundos);
     Q_INVOKABLE void latir(); // una vez por cuadro de pantalla mientras se reproduce
 
-    Q_INVOKABLE void exportar(const QUrl &archivo, int alto, int calidad, bool rapido = false, bool av1 = false);
+    Q_INVOKABLE void exportar(const QUrl &archivo, int alto, int calidad, bool rapido = false, bool av1 = false, bool estela = false);
     // `destino` es una carpeta, o un ZIP en Android.
     Q_INVOKABLE void exportarImagenes(const QUrl &destino, int alto, const QString &formato);
     Q_INVOKABLE void exportarRespaldo(const QUrl &archivo);
@@ -243,6 +260,7 @@ public:
 signals:
     void archivoCambio();
     void temasCambio();
+    void transicionesPropiasCambio();
     void proyectoCambio();
     void seleccionCambio();
     void fichaCambio();
@@ -323,7 +341,12 @@ private:
     QTimer m_autoguardado;
     QString m_carpetaAuto;
     void leerTemas();
-    QVariantList m_temas;
+    QVariantList m_temas, m_estilos;
+    QVariantList leerCarpeta(const QString &carpeta) const;
+    bool guardarDiseno(Proyecto t, const QString &carpeta, const QString &nombre);
+    void borrarDiseno(const QVariantList &lista, const QString &carpeta, const QString &id);
+    QJsonArray m_transiciones;
+    void guardarTransiciones();
     bool m_hayRecuperacion = false;
     bool m_buscandoRitmo = false;
 };

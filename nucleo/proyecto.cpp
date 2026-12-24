@@ -629,6 +629,7 @@ static QJsonObject aJson(const Capa &c)
     ponerAnimable(an, "separacion", c.ajustes.separacion);
     ponerAnimable(an, "mapa", c.ajustes.mapa);
     ponerAnimable(an, "ritmo", c.ritmo, 1);
+    ponerAnimable(an, "desplaza", c.desplaza, 0.3);
     o["animacion"] = an;
     ponerSi(o, "mapaOscuro", c.ajustes.mapaOscuro.name(), c.ajustes.mapaOscuro != Ajustes().mapaOscuro);
     ponerSi(o, "mapaClaro", c.ajustes.mapaClaro.name(), c.ajustes.mapaClaro != Ajustes().mapaClaro);
@@ -642,6 +643,8 @@ static QJsonObject aJson(const Capa &c)
     ponerSi(o, "mascara", c.mascara, !c.mascara.isEmpty());
     ponerSi(o, "mascaraLuz", true, c.mascaraLuz);
     ponerSi(o, "mascaraInvertida", true, c.mascaraInvertida);
+    ponerSi(o, "mascaraDesplaza", true, c.mascaraDesplaza);
+    ponerSi(o, "mezclarCuadros", true, c.mezclarCuadros);
     QJsonObject s = o["silueta"].toObject();
     s["forma"] = nombreDe(c.silueta.forma, formas);
     s["esquinas"] = c.silueta.esquinas;
@@ -763,6 +766,7 @@ QJsonObject Proyecto::aJson(const QString &carpeta) const
         QJsonObject t = d.transicion.extra;
         t["tipo"] = d.transicion.tipo;
         t["duracion"] = d.transicion.duracion;
+        ponerSi(t, "propia", d.transicion.propia ? d.transicion.propia->aJson() : QJsonObject(), d.transicion.propia.has_value());
         x["transicion"] = t;
         QJsonArray jc;
         for (const Capa &c : d.capas)
@@ -856,6 +860,8 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             d.fondo = Qt::black;
         d.transicion.extra = v["transicion"].toObject();
         d.transicion.tipo = v["transicion"]["tipo"].toString(QStringLiteral("fundido"));
+        if (v["transicion"]["propia"].isObject())
+            d.transicion.propia = TransicionPropia::deJson(v["transicion"]["propia"]);
         d.transicion.duracion = tiempo(v["transicion"]["duracion"], baseTiempo);
         for (const QJsonValue &w : v["capas"].toArray()) {
             // Una capa de un tipo futuro no se puede dibujar, pero tampoco debe romper el resto.
@@ -896,6 +902,7 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.ajustes.mapaOscuro = colorDe(w["mapaOscuro"], c.ajustes.mapaOscuro);
             c.ajustes.mapaClaro = colorDe(w["mapaClaro"], c.ajustes.mapaClaro);
             c.ritmo = Animable::deJson(an["ritmo"], 1);
+            c.desplaza = Animable::deJson(an["desplaza"], 0.3);
             for (const QJsonValue g : w["reglas"].toArray())
                 if (const auto regla = valorDe<Regla>(g["regla"].toString(), nombresRegla); regla && c.reglas.size() < 8)
                     c.reglas.append({*regla, fraccion(g["fuerza"], 0.3), std::clamp(finito(g["ritmo"], 0.5), 0.01, 10.0)});
@@ -905,6 +912,8 @@ std::optional<Proyecto> Proyecto::deJson(const QJsonObject &j, const QString &ca
             c.mascara = w["mascara"].toString();
             c.mascaraLuz = w["mascaraLuz"].toBool();
             c.mascaraInvertida = w["mascaraInvertida"].toBool();
+            c.mascaraDesplaza = w["mascaraDesplaza"].toBool();
+            c.mezclarCuadros = w["mezclarCuadros"].toBool();
             const QJsonValue s = w["silueta"];
             c.silueta.forma = valorDe<Forma>(s["forma"].toString(), formas).value_or(Forma::Rectangulo);
             c.silueta.esquinas = fraccion(s["esquinas"]);
@@ -1112,6 +1121,32 @@ Capa *fotoDe(Diapositiva &d)
     return nullptr;
 }
 
+// ---------------------------------------------------------------- Transiciones propias
+
+QJsonObject TransicionPropia::aJson() const
+{
+    auto viaje = [](const Viaje &v) { return QJsonObject{{"x", v.x}, {"y", v.y}, {"escala", v.escala}, {"giro", v.giro}}; };
+    return {{"nombre", nombre}, {"cortina", int(cortina)}, {"angulo", angulo}, {"suavidad", suavidad}, {"repetir", repetir},
+            {"entra", viaje(entra)}, {"sale", viaje(sale)}};
+}
+
+TransicionPropia TransicionPropia::deJson(const QJsonValue &j)
+{
+    auto viaje = [](const QJsonValue &v) {
+        return Viaje{std::clamp(finito(v["x"], 0), -2.0, 2.0), std::clamp(finito(v["y"], 0), -2.0, 2.0),
+                     std::clamp(finito(v["escala"], 1), 0.0, 8.0), std::clamp(finito(v["giro"], 0), -720.0, 720.0)};
+    };
+    TransicionPropia t;
+    t.nombre = j["nombre"].toString();
+    t.cortina = Cortina(std::clamp(j["cortina"].toInt(int(t.cortina)), 0, cuantasCortinas - 1));
+    t.angulo = std::clamp(finito(j["angulo"], 0), -360.0, 360.0);
+    t.suavidad = fraccion(j["suavidad"], t.suavidad);
+    t.repetir = std::clamp(j["repetir"].toInt(1), 1, 20);
+    t.entra = viaje(j["entra"]);
+    t.sale = viaje(j["sale"]);
+    return t;
+}
+
 // ---------------------------------------------------------------- Temas
 
 static const QString senaTema = QStringLiteral("deTema");
@@ -1167,20 +1202,9 @@ static Diapositiva copiaDeTema(const Diapositiva &d, const QHash<QString, QStrin
     return r;
 }
 
-Proyecto vestir(const Proyecto &p, const Proyecto &tema)
+// Agrega al pase los medios que el tema usa como adorno, marca o música, y dice cómo se llaman ahí.
+static QHash<QString, QString> traerMedios(Proyecto &r, const Proyecto &tema)
 {
-    Proyecto r = p;
-    r.diapositivas.removeIf([](const Diapositiva &d) { return d.extra.contains(senaTema); });
-    QList<const Diapositiva *> antes, con, despues;
-    for (const Diapositiva &d : tema.diapositivas) {
-        if (principalDe(d)) {
-            con.append(&d);
-            despues.clear();
-        } else {
-            (con.isEmpty() ? antes : despues).append(&d);
-        }
-    }
-    // Solo entran los medios que el tema usa como adorno, marca o música.
     const Proyecto limpio = comoTema(tema);
     QHash<QString, QString> medios;
     for (const Medio &m : limpio.medios) {
@@ -1194,50 +1218,79 @@ Proyecto vestir(const Proyecto &p, const Proyecto &tema)
         medios[m.id] = copia.id;
         r.medios.append(copia);
     }
+    return medios;
+}
 
+static void quitarSobrantes(Proyecto &r, const Proyecto &antes)
+{
+    const QSet<QString> usados = r.mediosEnUso();
+    r.medios.removeIf([&](const Medio &m) { return !usados.contains(m.id) && !antes.medio(m.id); });
+}
+
+// La diapositiva de la persona, con el diseño de `modelo`. Ambas deben tener una foto o un video.
+static Diapositiva vestida(Diapositiva d, const Diapositiva &modelo, const QHash<QString, QString> &medios, qint64 dura)
+{
+    const Capa *suya = principalDe(d);
+    const Capa foto = *suya;
+    const auto lugar = principalDe(modelo) - modelo.capas.constData();
+    const QString medioModelo = modelo.capas[lugar].medio;
+    Diapositiva nueva = copiaDeTema(modelo, medios);
+    nueva.cambiarDuracion(dura);
+    d.cambiarDuracion(dura);
+    nueva.id = d.id;
+    nueva.nombre = d.nombre;
+    nueva.extra = d.extra;
+    const QString idCopia = nueva.capas[lugar].id;
+    for (qsizetype i = 0; i < nueva.capas.size(); ++i) {
+        Capa &c = nueva.capas[i];
+        if (c.mascara == idCopia)
+            c.mascara = foto.id;
+        if (modelo.capas[i].medio != medioModelo || (c.tipo != TipoCapa::Imagen && c.tipo != TipoCapa::Video))
+            continue;
+        c.medio = foto.medio;
+        c.tipo = foto.tipo;
+        c.entrada = foto.entrada;
+        c.salida = foto.salida;
+        c.velocidad = foto.velocidad;
+        c.ritmo = foto.ritmo;
+        c.mezclarCuadros = foto.mezclarCuadros;
+        c.volumen = foto.volumen;
+        c.silencio = i != lugar || foto.silencio;
+    }
+    Capa &principal = nueva.capas[lugar];
+    principal.id = foto.id;
+    principal.nombre = foto.nombre;
+    principal.recorte = foto.recorte;
+    principal.extra = foto.extra;
+    // Las capas que puso la persona quedan al frente.
+    for (const Capa &c : std::as_const(d.capas))
+        if (c.id != foto.id && !c.extra.contains(senaTema) && !c.extra.contains(senaAdorno))
+            nueva.capas.append(c);
+    return nueva;
+}
+
+Proyecto vestir(const Proyecto &p, const Proyecto &tema)
+{
+    Proyecto r = p;
+    r.diapositivas.removeIf([](const Diapositiva &d) { return d.extra.contains(senaTema); });
+    QList<const Diapositiva *> antes, con, despues;
+    for (const Diapositiva &d : tema.diapositivas) {
+        if (principalDe(d)) {
+            con.append(&d);
+            despues.clear();
+        } else {
+            (con.isEmpty() ? antes : despues).append(&d);
+        }
+    }
+    const QHash<QString, QString> medios = traerMedios(r, tema);
     int n = 0;
     for (Diapositiva &d : r.diapositivas) {
         const Capa *suya = principalDe(d);
         if (!suya || con.isEmpty())
             continue;
         const Diapositiva &modelo = *con[n++ % con.size()];
-        const Capa foto = *suya;
-        const auto lugar = principalDe(modelo) - modelo.capas.constData();
-        const QString medioModelo = modelo.capas[lugar].medio;
-        Diapositiva nueva = copiaDeTema(modelo, medios);
         // Un video conserva su duración para que no se corte.
-        const qint64 dura = foto.tipo == TipoCapa::Video ? d.duracion : modelo.duracion;
-        nueva.cambiarDuracion(dura);
-        d.cambiarDuracion(dura);
-        nueva.id = d.id;
-        nueva.nombre = d.nombre;
-        nueva.extra = d.extra;
-        const QString idCopia = nueva.capas[lugar].id;
-        for (qsizetype i = 0; i < nueva.capas.size(); ++i) {
-            Capa &c = nueva.capas[i];
-            if (c.mascara == idCopia)
-                c.mascara = foto.id;
-            if (modelo.capas[i].medio != medioModelo || (c.tipo != TipoCapa::Imagen && c.tipo != TipoCapa::Video))
-                continue;
-            c.medio = foto.medio;
-            c.tipo = foto.tipo;
-            c.entrada = foto.entrada;
-            c.salida = foto.salida;
-            c.velocidad = foto.velocidad;
-            c.ritmo = foto.ritmo;
-            c.volumen = foto.volumen;
-            c.silencio = i != lugar || foto.silencio;
-        }
-        Capa &principal = nueva.capas[lugar];
-        principal.id = foto.id;
-        principal.nombre = foto.nombre;
-        principal.recorte = foto.recorte;
-        principal.extra = foto.extra;
-        // Las capas que puso la persona quedan al frente.
-        for (const Capa &c : std::as_const(d.capas))
-            if (c.id != foto.id && !c.extra.contains(senaTema) && !c.extra.contains(senaAdorno))
-                nueva.capas.append(c);
-        d = nueva;
+        d = vestida(d, modelo, medios, suya->tipo == TipoCapa::Video ? d.duracion : modelo.duracion);
     }
     auto suelta = [&](const Diapositiva &d) {
         Diapositiva x = copiaDeTema(d, medios);
@@ -1259,8 +1312,26 @@ Proyecto vestir(const Proyecto &p, const Proyecto &tema)
             r.audio.append(a);
         }
     }
-    const QSet<QString> usados = r.mediosEnUso();
-    r.medios.removeIf([&](const Medio &m) { return !usados.contains(m.id) && !p.medio(m.id); });
+    quitarSobrantes(r, p);
+    return r;
+}
+
+Proyecto ponerEstilo(const Proyecto &p, const Proyecto &tema, int cual)
+{
+    const auto modelo = std::find_if(tema.diapositivas.cbegin(), tema.diapositivas.cend(), [](const Diapositiva &d) { return principalDe(d); });
+    if (modelo == tema.diapositivas.cend())
+        return p;
+    Proyecto r = p;
+    const QHash<QString, QString> medios = traerMedios(r, tema);
+    for (int i = 0; i < r.diapositivas.size(); ++i) {
+        Diapositiva &d = r.diapositivas[i];
+        if ((cual >= 0 && i != cual) || !principalDe(d))
+            continue;
+        const Transicion t = d.transicion;
+        d = vestida(d, *modelo, medios, d.duracion);
+        d.transicion = t;
+    }
+    quitarSobrantes(r, p);
     return r;
 }
 

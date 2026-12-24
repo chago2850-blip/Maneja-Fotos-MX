@@ -15,6 +15,7 @@ struct AjustesVideo {
     int calidad = 20;           // CRF de x264: menor es mejor
     QString velocidad = QStringLiteral("medium");
     bool av1 = false;           // archivos más chicos con la misma calidad, y tarda más
+    bool desenfoqueMovimiento = false; // promedia varios instantes en cada cuadro, como una cámara
     bool preferirEquipo = false; // el del teléfono o la tarjeta gráfica, si lo hay
 };
 

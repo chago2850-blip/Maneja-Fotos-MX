@@ -312,6 +312,43 @@ private slots:
         QCOMPARE(e.capa()["ritmo"].toDouble(), 1.0);
     }
 
+    void transicionesYEstilosGuardados()
+    {
+        Editor e(nullptr);
+        e.importar({m_fotos[0], m_fotos[1]});
+        QVERIFY(esperarImportacion(e, 2));
+        e.elegirDiapositiva(1);
+        e.cambiarTransicion("cortina", 3);
+        e.cambiarTransicion("entra.escala", 2.5);
+        const QVariantMap t = e.diapositiva()["propia"].toMap();
+        QCOMPARE(e.diapositiva()["transicion"].toString(), QString("propia"));
+        QCOMPARE(t["cortina"].toInt(), 3);
+        QCOMPARE(t["entra"].toMap()["escala"].toDouble(), 2.5);
+        const int antes = int(e.transicionesPropias().size());
+        e.guardarTransicion("Zoom");
+        QCOMPARE(e.transicionesPropias().size(), antes + 1);
+        e.elegirDiapositiva(0);
+        e.usarTransicion(antes);
+        QCOMPARE(e.diapositiva()["propia"].toMap()["nombre"].toString(), QString("Zoom"));
+        e.borrarTransicion(antes);
+        QCOMPARE(e.transicionesPropias().size(), antes);
+
+        e.cambiarDiapositiva("fondo", QColor(Qt::red));
+        QVERIFY(e.guardarEstilo("Rojo"));
+        QString id;
+        for (const QVariant &x : e.estilosPropios())
+            if (x.toMap()["nombre"] == "Rojo")
+                id = x.toMap()["id"].toString();
+        QVERIFY(!id.isEmpty());
+        e.elegirDiapositiva(1);
+        e.usarEstilo(id, false);
+        QCOMPARE(e.diapositiva()["fondo"].value<QColor>(), QColor(Qt::red));
+        QCOMPARE(e.diapositiva()["transicion"].toString(), QString("propia"));
+        e.borrarEstilo(id);
+        for (const QVariant &x : e.estilosPropios())
+            QVERIFY(x.toMap()["id"] != id);
+    }
+
     void filaDeExportaciones()
     {
         Editor e(nullptr);

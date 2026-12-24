@@ -8,6 +8,10 @@ layout(std140, binding = 0) uniform U {
     vec4 zona;  // x: proporción ancho/alto, y: 1 si las texturas están de cabeza
     vec4 datos; // x: avance 0..1, y: tipo, z: 1 si hay marca encima
     vec4 medida;
+    // Solo en la transición propia:
+    vec4 cortina; // forma, ángulo, suavidad y repeticiones
+    vec4 entra;   // x, y, escala y giro de donde viene la que entra
+    vec4 sale;    // y a dónde va la que sale
 };
 layout(binding = 1) uniform sampler2D ta;
 layout(binding = 2) uniform sampler2D tb;
@@ -106,6 +110,56 @@ vec3 acercamiento(float p)
     return s / float(n);
 }
 
+// Punto de la imagen que queda en `p` cuando la imagen va a `parte` del viaje.
+vec2 deViaje(vec2 p, vec4 viaje, float parte)
+{
+    vec2 q = (p - 0.5 - viaje.xy * parte) * vec2(zona.x, 1.0);
+    float g = -viaje.w * parte, c = cos(g), s = sin(g);
+    q = vec2(q.x * c - q.y * s, q.x * s + q.y * c) / max(mix(1.0, viaje.z, parte), 0.001);
+    return q / vec2(zona.x, 1.0) + 0.5;
+}
+float dentro(vec2 p)
+{
+    vec2 o = min(p, 1.0 - p) / max(fwidth(p), vec2(1e-6));
+    return clamp(min(o.x, o.y) + 0.5, 0.0, 1.0);
+}
+float azar(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float manchas(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(azar(i), azar(i + vec2(1.0, 0.0)), f.x), mix(azar(i + vec2(0.0, 1.0)), azar(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// La que arma la persona: una cortina y el viaje de cada imagen.
+vec3 propia(float p)
+{
+    float e = suave(p);
+    vec2 pa = deViaje(v, sale, e), pb = deViaje(v, entra, 1.0 - e);
+    int forma = int(cortina.x + 0.5);
+    float m = 1.0;
+    if (forma == 0) {
+        m = e;
+    } else if (forma > 1) {
+        vec2 q = (v - 0.5) * vec2(zona.x, 1.0);
+        vec2 h = vec2(zona.x, 1.0) * 0.5;
+        float ca = cos(cortina.y), sa = sin(cortina.y);
+        vec2 r = vec2(q.x * ca + q.y * sa, q.y * ca - q.x * sa);
+        float d;
+        if (forma == 2) d = r.x / (2.0 * (abs(ca) * h.x + abs(sa) * h.y)) + 0.5;
+        else if (forma == 3) d = length(q) / length(h);
+        else if (forma == 4) d = (abs(r.x) + abs(r.y)) / (h.x + h.y);
+        else if (forma == 5) d = fract(atan(r.x, -r.y) / (2.0 * PI));
+        else d = manchas(q * 5.0) * 0.6 + manchas(q * 13.0) * 0.4;
+        if (cortina.w > 1.5 && forma < 6)
+            d = fract(min(d, 0.9999) * cortina.w);
+        float ancho = max(cortina.z, 0.003);
+        m = smoothstep(0.0, ancho, p * (1.0 + ancho) - d);
+    }
+    vec3 fondo = A(clamp(pa, 0.0, 1.0)) * dentro(pa);
+    return mix(fondo, B(clamp(pb, 0.0, 1.0)), m * dentro(pb));
+}
+
 vec3 aSrgb(vec3 c)
 {
     c = clamp(c, 0.0, 1.0);
@@ -123,6 +177,7 @@ void main()
     else if (tipo == 4) c = biombo(p);
     else if (tipo == 5) c = oleaje(p);
     else if (tipo == 6) c = acercamiento(p);
+    else if (tipo == 7) c = propia(p);
     else c = fundido(p);
     if (datos.z > 0.5) {
         vec4 m = texture(marca, lugar(v));

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 // Un tema guarda el diseño de un pase, sin sus fotos, para vestir con él otros pases.
@@ -8,7 +7,7 @@ Cuadro {
     id: raiz
     signal pedirPase()
     titulo: qsTr("Temas")
-    onOpened: nombre.text = Editor.titulo
+    onOpened: nombre.texto = Editor.titulo
 
     Rotulo {
         Layout.fillWidth: true
@@ -51,22 +50,10 @@ Cuadro {
         }
     }
     Seccion { text: qsTr("Guardar este pase como tema") }
-    RowLayout {
-        Layout.fillWidth: true
-        TextField {
-            id: nombre
-            Layout.fillWidth: true
-            implicitHeight: Tema.alto + 4
-            color: Tema.texto
-            font.pixelSize: Tema.letra
-            Accessible.name: qsTr("Nombre del tema")
-            background: Rectangle { radius: Tema.radio; color: Tema.mesa; border.color: nombre.activeFocus ? Tema.amarillo : Tema.borde }
-        }
-        Boton {
-            principal: true
-            text: qsTr("Guardar")
-            enabled: Editor.cuenta > 0 && nombre.text.trim() !== ""
-            onClicked: Editor.guardarTema(nombre.text)
-        }
+    Guardar {
+        id: nombre
+        enabled: Editor.cuenta > 0
+        ejemplo: qsTr("Nombre del tema")
+        onGuardar: n => Editor.guardarTema(n)
     }
 }

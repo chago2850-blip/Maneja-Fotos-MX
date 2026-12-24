@@ -15,6 +15,11 @@
 
 #include <rhi/qrhi_platform.h>
 
+#include <array>
+#include <cmath>
+#include <optional>
+#include <utility>
+
 namespace mf {
 
 std::unique_ptr<QOffscreenSurface> superficieOculta()
@@ -111,6 +116,44 @@ QImage Dibujante::imagen(const Proyecto &p, qint64 t)
     return invertido ? im.flipped(Qt::Vertical) : im.copy();
 }
 
+// Junta varios instantes en un cuadro. Suma en luz lineal: así un punto brillante deja una estela brillante.
+class Exposicion {
+public:
+    explicit Exposicion(QSize tamano) : m_suma(size_t(tamano.width()) * tamano.height() * 4), m_salida(qsizetype(m_suma.size()), '\0')
+    {
+        for (int i = 0; i < 256; ++i) {
+            const double c = i / 255.0;
+            m_lineal[size_t(i)] = quint32(std::lround((c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4)) * 65535));
+        }
+        for (size_t i = 0; i < m_srgb.size(); ++i) {
+            const double c = double(i) / 65535;
+            m_srgb[i] = uchar(std::lround((c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1 / 2.4) - 0.055) * 255));
+        }
+    }
+    void sumar(const QByteArray &b)
+    {
+        const auto *p = reinterpret_cast<const uchar *>(b.constData());
+        for (size_t i = 0; i < m_suma.size(); ++i)
+            m_suma[i] += m_lineal[p[i]];
+        ++m_veces;
+    }
+    const QByteArray &terminar()
+    {
+        auto *s = reinterpret_cast<uchar *>(m_salida.data());
+        for (size_t i = 0; i < m_suma.size(); ++i)
+            s[i] = m_srgb[std::exchange(m_suma[i], 0) / m_veces];
+        m_veces = 0;
+        return m_salida;
+    }
+
+private:
+    std::vector<quint32> m_suma;
+    QByteArray m_salida;
+    std::array<quint32, 256> m_lineal;
+    std::array<uchar, 65536> m_srgb;
+    quint32 m_veces = 0;
+};
+
 static ResultadoExportacion intentar(const Proyecto &p, const QString &ruta, AjustesVideo ajustes,
                                      QOffscreenSurface *superficie, const std::function<bool(double)> &avance)
 {
@@ -131,11 +174,27 @@ static ResultadoExportacion intentar(const Proyecto &p, const QString &ruta, Aju
         r.codificador = cod.nombreCodificador();
         Mezclador mezcla(p);
         std::vector<float> sonido;
+        std::optional<Exposicion> exposicion;
+        if (ajustes.desenfoqueMovimiento)
+            exposicion.emplace(ajustes.tamano);
         const qint64 total = p.totalCuadros();
         qint64 muestras = 0;
         for (qint64 n = 0; n < total; ++n) {
             bool invertido = false;
-            const QByteArray &b = dibujante.cuadro(p, p.tiempoDeCuadro(n), &invertido);
+            const qint64 t = p.tiempoDeCuadro(n);
+            if (exposicion) {
+                // El obturador queda abierto la mitad del cuadro. No pasa de un corte a otra diapositiva.
+                constexpr int veces = 8;
+                const qint64 abierto = (p.tiempoDeCuadro(n + 1) - t) / 2;
+                const Instante aqui = p.en(t);
+                for (int k = 0; k < veces; ++k) {
+                    const qint64 tk = t + abierto * k / veces;
+                    const Instante otro = p.en(tk);
+                    if (k == 0 || (otro.a == aqui.a && otro.b == aqui.b))
+                        exposicion->sumar(dibujante.cuadro(p, tk, &invertido));
+                }
+            }
+            const QByteArray &b = exposicion ? exposicion->terminar() : dibujante.cuadro(p, t, &invertido);
             cod.video(reinterpret_cast<const uchar *>(b.constData()), ajustes.tamano.width() * 4, invertido);
             const qint64 hasta = std::min<qint64>(mezcla.total(), av_rescale(p.tiempoDeCuadro(n + 1), muestreo, baseTiempo));
             const int k = int(hasta - muestras);

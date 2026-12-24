@@ -5,12 +5,13 @@ import QtQuick.Layouts
 
 Cuadro {
     id: raiz
-    signal elegido(int alto, int calidad, bool rapido, bool av1)
+    signal elegido(int alto, int calidad, bool rapido, bool av1, bool estela)
     property int alto: 1080
     property int calidad: 20
     // En el teléfono x264 tarda y calienta; en la computadora conviene la mejor calidad.
     property bool rapido: Editor.movil
     property bool av1: false
+    property bool estela: false
     titulo: qsTr("Exportar video")
 
     Rotulo { text: qsTr("Tipo de video") }
@@ -76,6 +77,7 @@ Cuadro {
         valor: raiz.rapido
         onCambio: v => raiz.rapido = v
     }
+    Interruptor { text: qsTr("Desenfoque de movimiento (tarda más)"); valor: raiz.estela; onCambio: v => raiz.estela = v }
     Rotulo {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -97,7 +99,7 @@ Cuadro {
             text: qsTr("Elegir dónde guardarlo")
             onClicked: {
                 raiz.close()
-                raiz.elegido(raiz.alto, raiz.calidad, raiz.rapido, raiz.av1)
+                raiz.elegido(raiz.alto, raiz.calidad, raiz.rapido, raiz.av1, raiz.estela)
             }
         }
     }

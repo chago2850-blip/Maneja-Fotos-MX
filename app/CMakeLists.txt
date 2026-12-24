@@ -35,6 +35,7 @@ qt_add_qml_module(maneja-fotos-mx
         qml/DialogoSonidos.qml
         qml/DialogoTemas.qml
         qml/Escenario.qml
+        qml/Guardar.qml
         qml/Icono.qml
         qml/Interruptor.qml
         qml/MenuApp.qml

@@ -431,7 +431,8 @@ struct LectorVideo::Interno {
     bool hayActual = false, hayProximo = false;
     qint64 entregado = AV_NOPTS_VALUE;
     QSize maximoPrevio;
-    QImage imagen;
+    QImage imagen, siguiente, fundida;
+    qint64 ptsSiguiente = AV_NOPTS_VALUE;
     Escala escala;
     int giro = 0;
 
@@ -453,9 +454,8 @@ struct LectorVideo::Interno {
         return true;
     }
 
-    void convertir(QSize maximo)
+    QImage convertir(const AVFrame *c, QSize maximo)
     {
-        const AVFrame *c = actual.get();
         QSize visible = tamanoVisible(f.entrada.get(), f.pista);
         QSize destino = visible;
         if (destino.width() > maximo.width() || destino.height() > maximo.height())
@@ -477,7 +477,7 @@ struct LectorVideo::Interno {
         uint8_t *planos[4] = {im.bits()};
         int pasos[4] = {int(im.bytesPerLine())};
         revisar(sws_scale(escala.get(), c->data, c->linesize, 0, c->height, planos, pasos), "No se pudo convertir el video");
-        imagen = giro ? im.transformed(QTransform().rotate(giro)) : im;
+        return giro ? im.transformed(QTransform().rotate(giro)) : im;
     }
 };
 
@@ -513,11 +513,39 @@ const QImage &LectorVideo::en(qint64 t, QSize maximo, bool *cambio)
     const qint64 ahora = Interno::pts(d->actual.get());
     *cambio = ahora != d->entregado || maximo != d->maximoPrevio;
     if (*cambio) {
-        d->convertir(maximo);
+        d->imagen = d->convertir(d->actual.get(), maximo);
         d->entregado = ahora;
         d->maximoPrevio = maximo;
     }
     return d->imagen;
+}
+
+const QImage &LectorVideo::entre(qint64 t, QSize maximo, bool *cambio)
+{
+    en(t, maximo, cambio);
+    const AVRational tb = d->f.pista->time_base;
+    const qint64 a = Interno::pts(d->actual.get()), b = d->hayProximo ? Interno::pts(d->proximo.get()) : a;
+    // Un hueco largo no es movimiento: es una pausa del archivo.
+    if (b <= a || double(b - a) * av_q2d(tb) > 0.5)
+        return d->imagen;
+    const double pide = double(d->f.origen()) + double(t) / double(baseTiempo) / av_q2d(tb);
+    const int peso = std::clamp(int(std::lround((pide - double(a)) / double(b - a) * 256)), 0, 256);
+    if (peso < 4)
+        return d->imagen;
+    if (d->ptsSiguiente != b || d->siguiente.size() != d->imagen.size()) {
+        d->siguiente = d->convertir(d->proximo.get(), maximo);
+        d->ptsSiguiente = b;
+    }
+    if (d->fundida.size() != d->imagen.size() || !d->fundida.isDetached())
+        d->fundida = QImage(d->imagen.size(), QImage::Format_RGBA8888);
+    for (int y = 0; y < d->imagen.height(); ++y) {
+        const uchar *p = d->imagen.constScanLine(y), *q = d->siguiente.constScanLine(y);
+        uchar *s = d->fundida.scanLine(y);
+        for (int x = 0; x < d->imagen.width() * 4; ++x)
+            s[x] = uchar((p[x] * (256 - peso) + q[x] * peso + 128) >> 8);
+    }
+    *cambio = true;
+    return d->fundida;
 }
 
 // ---------------------------------------------------------------- Audio

@@ -211,6 +211,50 @@ void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
                   QStringLiteral("imagen en piezas: %1, %2+%3, %4+%5, %6+%7").arg(nada.first + nada.second).arg(medio.first).arg(medio.second)
                       .arg(casi.first).arg(casi.second).arg(todo.first).arg(todo.second));
     }
+    comparar(QStringLiteral("deformar con un gris medio no mueve nada"), pintar("deformar-0", [&](Diapositiva &d) {
+                 d.capas.append(capaColor(QColor(128, 128, 128)));
+                 d.capas[0].mascara = d.capas[1].id;
+                 d.capas[0].mascaraDesplaza = true;
+                 d.capas[0].desplaza = 1.0;
+             }),
+             {{centro, rojo}, {esquina, blanco}, {lejos, rojo}});
+    {
+        const QImage im = pintar("deformar-1", [&](Diapositiva &d) {
+            d.capas.append(capaColor(QColor(0, 0, 0)));
+            d.capas[0].mascara = d.capas[1].id;
+            d.capas[0].mascaraDesplaza = true;
+            d.capas[0].desplaza = 1.0;
+        });
+        // El negro mueve todo hacia abajo y a la derecha: el blanco de la esquina ocupa más.
+        int blancos = 0;
+        for (int x = 0; x < im.width(); ++x)
+            blancos += parecido(im.pixelColor(x, 20), blanco, 20);
+        const QImage normal = pintar("deformar-2", [](Diapositiva &) {});
+        int antes = 0;
+        for (int x = 0; x < normal.width(); ++x)
+            antes += parecido(normal.pixelColor(x, 20), blanco, 20);
+        comprobar(blancos > antes + 40, QStringLiteral("deformar con otra capa: %1 -> %2").arg(antes).arg(blancos));
+    }
+    for (int k = 0; k < cuantasCortinas; ++k) {
+        Proyecto p = base;
+        Diapositiva a, b;
+        a.id = nuevoId();
+        a.fondo = rojo;
+        b.id = nuevoId();
+        b.fondo = QColor(0, 60, 200);
+        b.transicion.tipo = QStringLiteral("propia");
+        b.transicion.propia = TransicionPropia();
+        b.transicion.propia->cortina = Cortina(k);
+        b.transicion.propia->entra.x = k == int(Cortina::Encima) ? 1 : 0;
+        p.diapositivas = {a, b};
+        p.marca = {};
+        const qint64 de = p.inicio(1), dura = p.solape(1);
+        const QImage antes = dib.imagen(p, de), medio = dib.imagen(p, de + dura / 2), despues = dib.imagen(p, de + dura);
+        medio.save(dir.filePath(QStringLiteral("propia-%1.png").arg(k)));
+        const double x = diferencia(antes, medio), y = diferencia(medio, despues);
+        comprobar(parecido(antes.pixelColor(centro), rojo, 4) && parecido(despues.pixelColor(centro), b.fondo, 4) && x > 10 && y > 10,
+                  QStringLiteral("transición propia %1: %2 / %3").arg(k).arg(x, 0, 'f', 1).arg(y, 0, 'f', 1));
+    }
     comparar(QStringLiteral("quitar un color"), pintar("clave", [&](Diapositiva &d) {
                  d.capas[0].clave = {true, rojo, 0.35, 0.15};
              }),
@@ -470,6 +514,49 @@ int autoprueba(const QString &carpeta)
         } catch (const std::exception &e) {
             comprobar(false, QString::fromUtf8(e.what()));
         }
+    }
+    // Una barra blanca que cruza rápido: con desenfoque de movimiento deja estela, y en el video sus cuadros se funden.
+    try {
+        Proyecto q = Proyecto::nuevo();
+        q.lienzo = lienzo;
+        Diapositiva d;
+        d.id = nuevoId();
+        d.duracion = baseTiempo;
+        Capa k;
+        k.id = nuevoId();
+        k.tipo = TipoCapa::Color;
+        k.relleno.color1 = Qt::white;
+        k.escala = 0.1;
+        k.x = Animable(QList<Clave>{{0, -0.5, Curva::Lineal}, {baseTiempo, 0.5}});
+        d.capas = {k};
+        q.diapositivas = {d};
+        int grises[2] = {};
+        for (const bool estela : {false, true}) {
+            AjustesVideo a;
+            a.tamano = lienzo;
+            a.desenfoqueMovimiento = estela;
+            const QString mp4 = dir.filePath(estela ? "estela.mp4" : "sin-estela.mp4");
+            const auto r = exportar(q, mp4, a, superficie.get(), [](double) { return true; });
+            comprobar(r.bien, QStringLiteral("exportar en movimiento %1").arg(r.error));
+            LectorVideo v(mp4);
+            bool cambio;
+            auto contar = [](const QImage &im) {
+                int n = 0;
+                for (int x = 0; x < im.width(); ++x)
+                    n += std::abs(im.pixelColor(x, im.height() / 2).green() - 128) < 90;
+                return n;
+            };
+            grises[estela] = contar(v.en(baseTiempo / 2, lienzo, &cambio));
+            if (!estela) {
+                // A medio camino entre dos cuadros, las orillas son la mezcla de los dos.
+                const qint64 entre = baseTiempo / 2 + baseTiempo / 60;
+                const int solo = contar(v.en(entre, lienzo, &cambio)), fundido = contar(v.entre(entre, lienzo, &cambio));
+                comprobar(fundido > solo + 20, QStringLiteral("cámara lenta suave: %1 -> %2").arg(solo).arg(fundido));
+            }
+        }
+        comprobar(grises[1] > grises[0] + 8, QStringLiteral("desenfoque de movimiento: %1 -> %2").arg(grises[0]).arg(grises[1]));
+    } catch (const std::exception &e) {
+        comprobar(false, QString::fromUtf8(e.what()));
     }
     decir(fallas ? QStringLiteral("TERMINADA CON %1 FALLAS").arg(fallas) : QStringLiteral("TERMINADA SIN FALLAS"));
     registro.close();

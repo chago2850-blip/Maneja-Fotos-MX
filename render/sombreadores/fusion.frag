@@ -78,7 +78,13 @@ void main()
     vec2 p = zona.y > 0.5 ? vec2(v.x, 1.0 - v.y) : v;
     vec3 b = texture(fondo, p).rgb;
     vec4 c = texture(capa, p);
-    if (datos.y > 0.5) {
+    if (datos.y > 2.5) {
+        // El rojo del mapa mueve a los lados y el verde, arriba y abajo; el gris medio no mueve nada.
+        vec4 k = texture(mascara, p);
+        vec2 empuje = (k.a > 0.0 ? aSrgb(clamp(k.rgb / k.a, 0.0, 1.0)).rg - 0.5 : vec2(0.0)) * k.a * datos.w;
+        empuje *= vec2(zona.x, zona.y > 0.5 ? -1.0 : 1.0) * (datos.z > 0.5 ? -1.0 : 1.0);
+        c = texture(capa, clamp(p + empuje, 0.0, 1.0));
+    } else if (datos.y > 0.5) {
         vec4 k = texture(mascara, p);
         float m = datos.y > 1.5 ? luz(aSrgb(k.rgb)) : k.a;
         c *= datos.z > 0.5 ? 1.0 - m : m;

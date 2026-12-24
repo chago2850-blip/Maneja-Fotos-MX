@@ -30,6 +30,8 @@ static int numeroDe(const QString &tipo)
     for (const TipoTransicion &t : transiciones())
         if (tipo == QLatin1String(t.id))
             return t.numero;
+    if (tipo == u"propia")
+        return 7;
     return 1; // una transición desconocida se muestra como fundido
 }
 
@@ -277,7 +279,8 @@ std::vector<Compositor::Dibujo> Compositor::capa(QRhiResourceUpdateBatch *u, con
             qint64 tm = c.momentoDeVideo(t);
             const qint64 fin = c.salida > 0 ? std::min(c.salida, m->duracion) : m->duracion;
             tm = std::clamp<qint64>(tm, 0, std::max<qint64>(0, fin - 1)); // al terminar, se queda el último cuadro
-            tex = m_almacen->video(c.id, *m, tm, completo.toSize().expandedTo({2, 2}), m_esperar);
+            tex = m_almacen->video(c.id, *m, tm, completo.toSize().expandedTo({2, 2}), m_esperar,
+                                     c.mezclarCuadros && std::abs(c.velocidad * c.ritmo.en(t)) < 1);
             clave = c.id;
         } else {
             tex = m_almacen->imagen(*m, int(std::max(completo.width(), completo.height())), m_esperar);
@@ -436,7 +439,9 @@ std::vector<Compositor::Paso> Compositor::capas(QRhiResourceUpdateBatch *u, cons
             if (m)
                 paso.mascara = capa(u, p, d, *m, t, lienzo);
             Datos f = pantallaCompleta();
-            poner(f.datos, int(c.fusion), m ? (c.mascaraLuz ? 2 : 1) : 0, c.mascaraInvertida ? 1 : 0, 0);
+            poner(f.datos, int(c.fusion), m ? (c.mascaraDesplaza ? 3 : c.mascaraLuz ? 2 : 1) : 0, c.mascaraInvertida ? 1 : 0,
+                  std::clamp(c.desplaza.en(t), 0.0, 1.0) * 0.4);
+            f.zona[0] = float(lienzo.height() / lienzo.width());
             paso.fusion = escribir(f);
         }
         r.push_back(std::move(paso));
@@ -504,6 +509,12 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
     f.datos[0] = float(ahora.avance);
     f.datos[1] = ahora.b >= 0 ? float(numeroDe(p.diapositivas[ahora.b].transicion.tipo)) : 0.f;
     f.datos[2] = marca.empty() ? 0.f : 1.f;
+    if (f.datos[1] == 7.f) {
+        const TransicionPropia y = p.diapositivas[ahora.b].transicion.propia.value_or(TransicionPropia());
+        poner(f.tono, int(y.cortina), qDegreesToRadians(y.angulo), y.suavidad, y.repetir);
+        poner(f.efecto, y.entra.x, y.entra.y, y.entra.escala, qDegreesToRadians(y.entra.giro));
+        poner(f.forma, y.sale.x, y.sale.y, y.sale.escala, qDegreesToRadians(y.sale.giro));
+    }
     const quint32 enFinal = escribir(f);
 
     for (const auto &lista : pasos)

@@ -34,6 +34,8 @@ public:
     ~LectorVideo();
     // Imagen RGBA que cabe en `maximo`. `cambio` indica si difiere de la entrega anterior.
     const QImage &en(qint64 t, QSize maximo, bool *cambio);
+    // Igual, pero funde el cuadro con el siguiente según lo que falte para llegar a él.
+    const QImage &entre(qint64 t, QSize maximo, bool *cambio);
 
 private:
     struct Interno;

@@ -232,6 +232,9 @@ struct Capa {
     QString mascara; // capa que decide qué parte se ve; esa capa ya no se dibuja sola
     bool mascaraLuz = false;       // usa la claridad de la máscara en vez de su transparencia
     bool mascaraInvertida = false;
+    bool mascaraDesplaza = false; // en vez de recortar, sus colores empujan los puntos de esta capa
+    Animable desplaza = 0.3;      // cuánto, de 0 a 1
+    bool mezclarCuadros = false;  // en cámara lenta, funde cada cuadro de video con el siguiente
     EstiloTexto texto;
     AnimacionTexto animaTexto; // también corta en piezas las imágenes, los videos y los colores
     QList<Modificador> reglas;
@@ -250,7 +253,7 @@ struct Capa {
     qint64 duracionVideo(qint64 largo) const;
     template<typename F> void cadaAnimable(F f) 
     {
-        f(x); f(y); f(escala); f(giro); f(opacidad); f(inclinaX); f(inclinaY); f(sesgoX); f(sesgoY); f(ritmo);
+        f(x); f(y); f(escala); f(giro); f(opacidad); f(inclinaX); f(inclinaY); f(sesgoX); f(sesgoY); f(ritmo); f(desplaza);
         ajustes.cadaAnimable(f);
     }
     template<typename F> void cadaAnimable(F f) const
@@ -262,8 +265,28 @@ struct Capa {
     bool operator==(const Capa &) const = default;
 };
 
+// Una transición hecha por la persona: una cortina que descubre lo que entra, más el movimiento de cada imagen.
+enum class Cortina { Fundido, Encima, Linea, Circulo, Rombo, Reloj, Manchas };
+constexpr int cuantasCortinas = 7;
+struct TransicionPropia {
+    // De dónde viene lo que entra o a dónde va lo que sale. X e Y, en pantallas; el giro, en grados.
+    struct Viaje {
+        double x = 0, y = 0, escala = 1, giro = 0;
+        bool operator==(const Viaje &) const = default;
+    };
+    QString nombre;
+    Cortina cortina = Cortina::Linea;
+    double angulo = 0, suavidad = 0.15;
+    int repetir = 1;
+    Viaje entra, sale;
+    QJsonObject aJson() const;
+    static TransicionPropia deJson(const QJsonValue &j);
+    bool operator==(const TransicionPropia &) const = default;
+};
+
 struct Transicion {
-    QString tipo = QStringLiteral("fundido");
+    QString tipo = QStringLiteral("fundido"); // «propia» usa los datos de abajo
+    std::optional<TransicionPropia> propia;
     qint64 duracion = baseTiempo;
     QJsonObject extra;
     bool operator==(const Transicion &) const = default;
@@ -395,6 +418,9 @@ Proyecto comoTema(const Proyecto &p);
 // Viste el pase con el diseño de otro. Conserva sus fotos, sus videos y las capas que agregó la persona;
 // repite las diapositivas con foto del tema y agrega sus portadas y cierres.
 Proyecto vestir(const Proyecto &p, const Proyecto &tema);
+// Pone a una diapositiva, o a todas con -1, el diseño de la primera del tema que tenga foto.
+// No cambia su duración ni su transición.
+Proyecto ponerEstilo(const Proyecto &p, const Proyecto &tema, int cual);
 
 // Geometría compartida por la vista previa, la exportación, las miniaturas y los controles en pantalla.
 // Lleva el cuadrado unitario (0..1, origen arriba a la izquierda) a píxeles del lienzo.

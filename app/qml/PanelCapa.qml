@@ -489,7 +489,9 @@ ColumnLayout {
             Accessible.name: qsTr("Capa que sirve de máscara")
             onActivated: i => Editor.cambiarCapa("mascara", Editor.mascarasPosibles[i].id)
         }
-        Interruptor { visible: !!raiz.capa.mascara; text: qsTr("Usar la claridad de la máscara"); valor: raiz.capa.mascaraLuz ?? false; onCambio: v => Editor.cambiarCapa("mascaraLuz", v) }
+        Interruptor { visible: !!raiz.capa.mascara; text: qsTr("Que la deforme en vez de recortarla"); valor: raiz.capa.mascaraDesplaza ?? false; onCambio: v => Editor.cambiarCapa("mascaraDesplaza", v) }
+        Deslizador { visible: !!raiz.capa.mascara && (raiz.capa.mascaraDesplaza ?? false); nombre: qsTr("Cuánto la deforma"); valor: raiz.capa.desplaza ?? 0.3; factor: 100; unidad: "%"; neutro: 0.3; onCambio: v => Editor.cambiarCapa("desplaza", v) }
+        Interruptor { visible: !!raiz.capa.mascara && !raiz.capa.mascaraDesplaza; text: qsTr("Usar la claridad de la máscara"); valor: raiz.capa.mascaraLuz ?? false; onCambio: v => Editor.cambiarCapa("mascaraLuz", v) }
         Interruptor { visible: !!raiz.capa.mascara; text: qsTr("Invertir la máscara"); valor: raiz.capa.mascaraInvertida ?? false; onCambio: v => Editor.cambiarCapa("mascaraInvertida", v) }
         Rotulo { text: qsTr("Se mueve con el grupo") }
         Selector {
@@ -554,6 +556,7 @@ ColumnLayout {
         }
         Deslizador { nombre: qsTr("Velocidad exacta"); valor: raiz.capa.velocidad ?? 1; de: 0.1; a: 10; decimales: 2; unidad: "×"; neutro: 1; onCambio: v => Editor.cambiarCapa("velocidad", v) }
         Deslizador { visible: raiz.capa.animada ?? false; nombre: qsTr("Ritmo en este momento"); valor: raiz.capa.ritmo ?? 1; de: 0; a: 4; decimales: 2; unidad: "×"; neutro: 1; onCambio: v => Editor.cambiarCapa("ritmo", v) }
+        Interruptor { text: qsTr("Suavizar la cámara lenta"); valor: raiz.capa.mezclarCuadros ?? false; onCambio: v => Editor.cambiarCapa("mezclarCuadros", v) }
         Boton { Layout.fillWidth: true; text: qsTr("Congelar aquí un segundo"); onClicked: Editor.congelarVideo(1) }
         Deslizador { visible: raiz.capa.conSonido ?? false; enabled: !raiz.capa.silencio; nombre: qsTr("Volumen"); valor: raiz.capa.volumen ?? 1; a: 2; factor: 100; unidad: "%"; neutro: 1; onCambio: v => Editor.cambiarCapa("volumen", v) }
         Interruptor { visible: raiz.capa.conSonido ?? false; text: qsTr("Sin sonido"); valor: raiz.capa.silencio ?? false; onCambio: v => Editor.cambiarCapa("silencio", v) }
