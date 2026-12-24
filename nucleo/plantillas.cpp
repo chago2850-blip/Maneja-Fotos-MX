@@ -419,7 +419,7 @@ Proyecto plantilla(const QString &id, const QString &titulo, const QString &cier
         letreros(4.5, "rasgado", 1.3, [&](Hoja &h) {
             h.fondo("#F4EDE2", "#F4EDE2");
             Capa &b = h.color("#D81E72");
-            (h.ancho < 1.2 ? b.y : b.x) = -0.72; // en cuadrado, de lado taparía el título
+            b.y = -0.72; // de lado cruzaría el título
             Capa &r = h.color("#FFC93C");
             r.silueta.forma = Forma::Circulo;
             r.escala = 0.62;
