@@ -135,7 +135,10 @@ qint64 Reproductor::posicion() const
     if (d->haySalida) {
         // Entre dos entregas se avanza con el reloj, para que el movimiento sea continuo.
         muestras += d->sonadas;
-        ns = d->ultimaEntrega > 0 ? std::min<qint64>(ns - d->ultimaEntrega, 100'000'000) : 0;
+        const qint64 callada = ns - d->ultimaEntrega, espera = 2'000'000'000;
+        ns = d->ultimaEntrega > 0 ? std::min<qint64>(callada, 100'000'000) : 0;
+        // Una salida de sonido trabada ya no pide nada (unos audífonos que se fueron, por ejemplo): el pase sigue con el reloj.
+        ns += std::max<qint64>(0, callada - espera);
     }
     const qint64 t = muestras * baseTiempo / muestreo + ns * (baseTiempo / 1000) / 1'000'000;
     return d->mayor = std::max(d->mayor, t);

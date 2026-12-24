@@ -394,8 +394,12 @@ private slots:
         QSignalSpy lista(&e, &Editor::exportacionLista), aviso(&e, &Editor::aviso);
         e.exportar(QUrl::fromLocalFile(m_dir.filePath("uno.mp4")), 180, 28);
         e.pausarExportacion(true);
-        QTest::qWait(300); // termina el cuadro que estaba haciendo
-        const double quieto = e.avance();
+        // Termina el cuadro que estaba haciendo; en una máquina ocupada, el primero puede tardar.
+        double quieto = -1;
+        for (int i = 0; i < 20 && quieto != e.avance(); ++i) {
+            quieto = e.avance();
+            QTest::qWait(500);
+        }
         // En pausa no avanza, y lo que se edite no toca lo ya encargado.
         e.exportar(QUrl::fromLocalFile(m_dir.filePath("dos.mp4")), 180, 28, false, true);
         e.elegirDiapositiva(1);
