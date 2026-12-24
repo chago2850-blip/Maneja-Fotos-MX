@@ -6,7 +6,7 @@ Pases de diapositivas con fotos, video, música y títulos, para Windows, macOS,
 Es software libre bajo la [GPL, versión 3 o posterior](LICENSE): sin cuentas, sin marcas de agua,
 sin versiones de pago y sin topes de fotos, capas o duración.
 
-> Versión 0.1, en desarrollo. Ya se puede crear y exportar un pase completo.
+> En desarrollo. La versión más reciente está en la [página de descargas](../../releases); esta lista describe el código actual, que puede ir más adelante.
 
 ## Qué hace
 
@@ -22,12 +22,20 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 - Video H.264 o AV1, con fila de exportaciones que se puede pausar mientras sigues editando.
 - Fotos RAW de cámara y panorámicas que se recorren de orilla a orilla.
 - Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
-- Seis transiciones propias: fundido, barrido suave, papel picado, biombo, oleaje y acercamiento.
+- Transiciones propias, desde el fundido hasta el papel picado y las fotos en piezas. También puedes guardar las tuyas.
+- Temas y estilos de diapositiva que se guardan y se usan en otros pases.
+- Trayectorias curvas, desenfoque de movimiento y cámara lenta suave.
 - Varias pistas de música, con forma de onda, volumen por puntos, y bajada automática cuando suena un video.
 - Tu propia marca o logotipo, si quieres.
 - Formatos horizontal, vertical, cuadrado y otros.
 - Deshacer y rehacer, recuperación automática y búsqueda de archivos perdidos.
 - Exporta imágenes, y respaldos en ZIP con las fotos, videos y música del pase para llevarlo a otro equipo.
+- Presentación a pantalla completa, que puede esperar un clic y llevar botones a otra diapositiva o a una página web.
+- Pase para el navegador: una carpeta que se abre en cualquier equipo, con sus esperas y botones.
+- DVD en imagen ISO, NTSC o PAL, con un capítulo por diapositiva, y carpeta Blu-ray o AVCHD.
+- Color de gama amplia (Display P3) y lectura de videos HDR, en HLG y PQ, con sus luces adaptadas a la pantalla.
+- Trae fotos de enlaces compartidos y de tu propia nube por WebDAV (Nextcloud, ownCloud y otras), y sube ahí tus videos. En Android usa el selector y el menú para compartir del sistema.
+- Abre la página de tu red social con el video a la mano para publicarlo. La app no pide ni guarda cuentas de esas redes.
 - Exporta MP4 (H.264 y AAC) de 720p a 8K, hasta donde lo permita el equipo, a 24, 25, 30, 50 o 60 cuadros por segundo.
 
 La vista previa y la exportación usan el mismo motor, así que el video sale como se ve en pantalla.

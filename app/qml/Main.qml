@@ -81,6 +81,7 @@ ApplicationWindow {
     Action { id: aWeb; text: qsTr("Exportar para el navegador…"); enabled: Editor.cuenta > 0; onTriggered: ventana.guardarEn(paginaWeb, "html") }
     Action { id: aExportaciones; text: qsTr("Ver exportaciones"); enabled: Editor.exportaciones.length > 0; onTriggered: exportaciones.open() }
     Action { id: aImagenes; text: qsTr("Exportar imágenes…"); enabled: aExportar.enabled; onTriggered: imagenes.open() }
+    Action { id: aNube; text: qsTr("Traer de internet…"); onTriggered: { dialogoNube.porSubir = ""; dialogoNube.open() } }
     Action { id: aDisco; text: qsTr("Crear un disco…"); enabled: aExportar.enabled; onTriggered: disco.open() }
     Action { id: aRespaldo; text: qsTr("Respaldar con fotos y música…"); enabled: aExportar.enabled; onTriggered: ventana.guardarEn(respaldo, "zip") }
     Action { id: aAcerca; text: qsTr("Acerca de Maneja-Fotos-MX"); onTriggered: acerca.open() }
@@ -116,6 +117,7 @@ ApplicationWindow {
                     OpcionMenu { action: aGuardar }
                     OpcionMenu { action: aGuardarComo }
                     OpcionMenu { action: aBuscar }
+                    OpcionMenu { action: aNube; visible: !Editor.movil; height: visible ? implicitHeight : 0 }
                     OpcionMenu { action: aArmar }
                     OpcionMenu { action: aTemas }
                     OpcionMenu { action: aPresentar }
@@ -329,6 +331,12 @@ ApplicationWindow {
     FolderDialog { id: carpetaImagenes; onAccepted: Editor.exportarImagenes(selectedFolder, imagenes.alto, imagenes.formato) }
     FileDialog { id: imagenIso; fileMode: FileDialog.SaveFile; defaultSuffix: "iso"; nameFilters: [qsTr("Imagen de disco") + " (*.iso)"]; onAccepted: Editor.exportarDvd(selectedFile, disco.tipo === "pal") }
     FolderDialog { id: carpetaDisco; onAccepted: Editor.exportarBluRay(selectedFolder) }
+    Nube {
+        id: nube
+        onTraidos: archivos => Editor.importar(archivos)
+        onEnviado: nombre => nota.decir(qsTr("%1 ya está en tu nube.").arg(nombre), false)
+    }
+    DialogoNube { id: dialogoNube; nube: nube }
     DialogoDisco { id: disco; onElegido: tipo === "bluray" ? carpetaDisco.open() : ventana.guardarEn(imagenIso, "iso") }
     DialogoImagenes { id: imagenes; onElegido: Editor.movil ? ventana.guardarEn(zipImagenes, "zip") : carpetaImagenes.open() }
     // Propone el nombre del pase, en la carpeta más reciente.
@@ -355,7 +363,7 @@ ApplicationWindow {
     }
 
     // ---------------------------------------------------------- Mensajes
-    DialogoExportaciones { id: exportaciones }
+    DialogoExportaciones { id: exportaciones; onSubir: archivo => { dialogoNube.porSubir = archivo; dialogoNube.open() } }
     Cuadro {
         id: sinGuardar
         titulo: qsTr("¿Guardar los cambios de «%1»?").arg(Editor.titulo)

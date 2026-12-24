@@ -8,6 +8,7 @@ qt_add_executable(maneja-fotos-mx WIN32 MACOSX_BUNDLE
     grabador.cpp grabador.h
     miniaturas.cpp miniaturas.h
     modelo.cpp modelo.h
+    nube.cpp nube.h
     onda.cpp onda.h
     pantalla.cpp pantalla.h
     reproductor.cpp reproductor.h
@@ -34,6 +35,7 @@ qt_add_qml_module(maneja-fotos-mx
         qml/DialogoExportaciones.qml
         qml/DialogoImagenes.qml
         qml/DialogoIconos.qml
+        qml/DialogoNube.qml
         qml/DialogoSonidos.qml
         qml/DialogoTemas.qml
         qml/Escenario.qml
@@ -56,7 +58,7 @@ qt_add_qml_module(maneja-fotos-mx
 )
 target_compile_definitions(maneja-fotos-mx PRIVATE MFMX_VERSION="${PROJECT_VERSION}")
 target_link_libraries(maneja-fotos-mx PRIVATE
-    motor Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Svg)
+    motor Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Svg Qt6::Network)
 
 if(APPLE)
     target_link_libraries(maneja-fotos-mx PRIVATE "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")

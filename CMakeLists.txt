@@ -12,7 +12,7 @@ endif()
 set(MFMX_FFMPEG "" CACHE PATH "Carpeta creada por paquetes/ffmpeg/construir.sh")
 option(MFMX_PRUEBAS "Compilar las pruebas" ON)
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickDialogs2 Svg ShaderTools)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 QuickDialogs2 Svg ShaderTools)
 foreach(m CorePrivate GuiPrivate)
     find_package(Qt6 COMPONENTS ${m} QUIET) # Qt 6.10 o posterior los separa; antes venían incluidos
 endforeach()

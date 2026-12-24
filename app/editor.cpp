@@ -10,6 +10,11 @@
 
 #include <QCoreApplication>
 #include <QDesktopServices>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#include <QMimeDatabase>
+#include <QtCore/private/qandroidextras_p.h>
+#endif
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -2450,6 +2455,31 @@ void Editor::exportarWeb(const QUrl &archivo, int alto)
     encargar(ruta, QStringLiteral("web"), [p = m_p, ruta, a, nombre = titulo()](QOffscreenSurface *s, const auto &avance) {
         return mf::exportarPaseWeb(p, ruta, nombre, a, s, avance);
     });
+}
+
+void Editor::compartir([[maybe_unused]] const QUrl &archivo)
+{
+#ifdef Q_OS_ANDROID
+    const auto texto = [](const QString &t) { return QJniObject::fromString(t); };
+    const QMimeDatabase tipos;
+    const QString tipo = tipos.mimeTypeForFile(rutaDe(archivo), QMimeDatabase::MatchExtension).name();
+    const QJniObject uri = QJniObject::callStaticObjectMethod("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;",
+                                                              texto(archivo.toString(QUrl::FullyEncoded)).object<jstring>());
+    QJniObject pide("android/content/Intent", "(Ljava/lang/String;)V", texto(QStringLiteral("android.intent.action.SEND")).object<jstring>());
+    pide.callObjectMethod("setType", "(Ljava/lang/String;)Landroid/content/Intent;", texto(tipo).object<jstring>());
+    pide.callObjectMethod("putExtra", "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
+                          texto(QStringLiteral("android.intent.extra.STREAM")).object<jstring>(), uri.object());
+    pide.callObjectMethod("addFlags", "(I)Landroid/content/Intent;", jint(1)); // permiso para leerlo
+    const QJniObject menu = QJniObject::callStaticObjectMethod(
+        "android/content/Intent", "createChooser", "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;",
+        pide.object(), texto(tr("Compartir")).object<jstring>());
+    QtAndroidPrivate::startActivity(menu, 0);
+#endif
+}
+
+void Editor::mostrarArchivo(const QUrl &archivo)
+{
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(rutaDe(archivo)).absolutePath()));
 }
 
 void Editor::exportarDvd(const QUrl &archivo, bool pal)

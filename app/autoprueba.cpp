@@ -13,6 +13,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QPainter>
+#include <QSslSocket>
 
 #include <cmath>
 #include <numbers>
@@ -374,6 +375,10 @@ int autoprueba(const QString &carpeta)
     const QSize lienzo(640, 360);
     const QColor rojo(200, 40, 40), verde(40, 160, 60), azul(40, 60, 200), blanco(250, 250, 250);
 
+#ifndef Q_OS_ANDROID
+    // Sin esto no se puede traer nada de internet; falta si el instalador olvida el complemento de Qt.
+    comprobar(QSslSocket::supportsSsl(), QStringLiteral("conexiones cifradas: %1").arg(QSslSocket::activeBackend()));
+#endif
     foto(rojo, blanco, {1600, 900}).save(dir.filePath("1.jpg"), "JPG", 95);
     foto(verde, blanco, {1200, 900}).save(dir.filePath("2.png"));
     escribirTono(dir.filePath("tono.wav"), 3, 440);
@@ -609,6 +614,11 @@ int autoprueba(const QString &carpeta)
                                      [&](double x) { terminoIso = x >= 1; return true; });
         comprobar(dvd.bien && terminoIso && !QFile::exists(dir.filePath("disco.iso.vob")),
                   QStringLiteral("DVD: %1 KB %2").arg(QFileInfo(dir.filePath("disco.iso")).size() / 1024).arg(dvd.error));
+        // Un pase vertical en PAL lleva franjas a los lados.
+        Proyecto parado = p;
+        parado.lienzo = {360, 640};
+        const auto pal = exportarDvd(parado, dir.filePath("pal.iso"), QStringLiteral("Vertical"), true, superficie.get(), [](double) { return true; });
+        comprobar(pal.bien && QFileInfo(dir.filePath("pal.iso")).size() > 100000, QStringLiteral("DVD PAL de un pase vertical %1").arg(pal.error));
         const auto bd = exportarBluRay(p, dir.filePath("bluray"), superficie.get(), [](double) { return true; });
         comprobar(bd.bien && QFileInfo(dir.filePath("bluray/BDMV/STREAM/00000.m2ts")).size() % 6144 == 0,
                   QStringLiteral("Blu-ray: %1").arg(bd.error));

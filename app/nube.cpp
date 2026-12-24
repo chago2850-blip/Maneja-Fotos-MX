@@ -6,9 +6,9 @@
 #include <QMimeDatabase>
 #include <QNetworkReply>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QUrlQuery>
 #include <QXmlStreamReader>
 
@@ -329,8 +329,8 @@ void Nube::siguiente()
     if (!QDir().mkpath(destino()))
         return fallar(tr("No se pudo escribir en la carpeta de imágenes."));
     // Se va guardando conforme llega: un video no cabe en la memoria.
-    auto *f = new QSaveFile(destino() + QStringLiteral("/.descarga"));
-    if (!f->open(QIODevice::WriteOnly)) {
+    auto *f = new QTemporaryFile(destino() + QStringLiteral("/.descarga-XXXXXX"));
+    if (!f->open()) {
         delete f;
         return fallar(tr("No se pudo escribir en la carpeta de imágenes."));
     }
@@ -376,9 +376,12 @@ void Nube::siguiente()
             if (const QString s = tipos.mimeTypeForName(tipo).preferredSuffix(); !s.isEmpty())
                 nombre += u'.' + s;
         const QString ruta = libre(destino(), nombre);
-        f->setFileName(ruta);
-        if (!f->commit())
-            return terminar(tr("No se pudo escribir en la carpeta de imágenes."));
+        const bool bien = f->flush() && f->error() == QFileDevice::NoError && f->rename(ruta);
+        if (!bien)
+            return terminar(tr("No hay espacio para guardar lo que se trae."));
+        f->setAutoRemove(false);
+        f->setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+        f->close();
         m_listos.append(QUrl::fromLocalFile(ruta));
         siguiente();
     });

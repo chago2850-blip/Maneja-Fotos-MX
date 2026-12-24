@@ -6,6 +6,7 @@ import QtQuick.Layouts
 // La fila de exportaciones. Van una por una, y mientras tanto se puede seguir editando.
 Cuadro {
     id: raiz
+    signal subir(url archivo)
     titulo: qsTr("Exportaciones")
 
     Rotulo { visible: Editor.exportaciones.length === 0; text: qsTr("No hay exportaciones.") }
@@ -26,6 +27,25 @@ Cuadro {
                     principal: true
                     text: fila.modelData.tipo === "imagenes" ? qsTr("Ver imágenes") : fila.modelData.tipo === "web" ? qsTr("Ver pase") : qsTr("Ver video")
                     onClicked: Qt.openUrlExternally(fila.modelData.archivo)
+                }
+                Boton {
+                    visible: fila.modelData.estado === "lista" && (Editor.movil || fila.modelData.tipo === "video")
+                    text: Editor.movil ? qsTr("Compartir") : qsTr("Publicar")
+                    onClicked: Editor.movil ? Editor.compartir(fila.modelData.archivo) : sitios.popup(this, 0, height + 4)
+                    MenuApp {
+                        id: sitios
+                        Repeater {
+                            // La página para subir de cada red; ahí se elige el video, en la cuenta de la persona.
+                            model: [["YouTube", "https://www.youtube.com/upload"], ["Facebook", "https://www.facebook.com/"], ["Instagram", "https://www.instagram.com/"],
+                                    ["TikTok", "https://www.tiktok.com/upload"], ["Vimeo", "https://vimeo.com/upload"]]
+                            OpcionMenu {
+                                required property var modelData
+                                text: modelData[0]
+                                onTriggered: { Editor.mostrarArchivo(fila.modelData.archivo); Qt.openUrlExternally(modelData[1]) }
+                            }
+                        }
+                        OpcionMenu { text: qsTr("Mi nube…"); onTriggered: raiz.subir(fila.modelData.archivo) }
+                    }
                 }
                 Boton {
                     visible: fila.enCurso
