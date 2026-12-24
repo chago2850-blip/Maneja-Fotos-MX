@@ -11,11 +11,17 @@ function(mfmx_recursos objetivo)
             "${CMAKE_SOURCE_DIR}/render/sombreadores/capa.frag"
             "${CMAKE_SOURCE_DIR}/render/sombreadores/fusion.frag"
             "${CMAKE_SOURCE_DIR}/render/sombreadores/mezcla.frag"
+            "${CMAKE_SOURCE_DIR}/render/sombreadores/luces.frag"
+            "${CMAKE_SOURCE_DIR}/render/sombreadores/espacio.frag"
+            "${CMAKE_SOURCE_DIR}/render/sombreadores/papel.frag"
         OUTPUTS
             "sombreadores/cuadro.vert.qsb"
             "sombreadores/capa.frag.qsb"
             "sombreadores/fusion.frag.qsb"
             "sombreadores/mezcla.frag.qsb"
+            "sombreadores/luces.frag.qsb"
+            "sombreadores/espacio.frag.qsb"
+            "sombreadores/papel.frag.qsb"
     )
     qt_add_resources(${objetivo} paseweb PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/recursos" FILES "${CMAKE_SOURCE_DIR}/recursos/pase.html")
     # El perfil de color de la pantalla en X11. Es opcional: sin él, se supone sRGB.

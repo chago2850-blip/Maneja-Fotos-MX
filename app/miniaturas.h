@@ -8,26 +8,37 @@
 #include <QQuickAsyncImageProvider>
 #include <QThreadPool>
 
+#include <functional>
 #include <memory>
 
 namespace mf {
 
 // image://mini/<id de diapositiva>/<revisión>
+// image://mini/transicion/<tipo>/<revisión> e image://mini/plantilla/<id>/<revisión>: una muestra en movimiento,
+// con sus cuadros acomodados en renglones; ver `Muestra`.
+struct Muestra {
+    static constexpr int columnas = 6, transicion = 24, plantilla = 42; // cuadros de cada una
+};
+
 class Miniaturas : public QQuickAsyncImageProvider {
 public:
     Miniaturas();
     ~Miniaturas() override;
-    void fijar(const Proyecto &p);
+    void fijar(const Proyecto &p, const QString &actual = {});
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &tamano) override;
     QImage pintar(const QString &id, int alto);
+    // Usa las fotos del pase; una transición que aún no tiene dos usa colores. `seguir` permite dejarla a medias.
+    QImage muestra(const QString &clase, const QString &id, int alto, const std::function<bool()> &seguir = [] { return true; });
 
 private:
     struct Pintor;
 
     QMutex m_mutex;
     Proyecto m_proyecto;
+    QString m_actual; // la diapositiva elegida
     std::unique_ptr<QOffscreenSurface> m_superficie;
-    std::unique_ptr<Pintor> m_pintor; // solo lo toca el hilo de las miniaturas
+    QImage dibujar(int cual, const Proyecto &p, qint64 t, QSize tamano);
+    std::unique_ptr<Pintor> m_pintores[2]; // de miniaturas y de muestras; solo lo toca el hilo de las miniaturas
     QThreadPool m_hilos;
 };
 

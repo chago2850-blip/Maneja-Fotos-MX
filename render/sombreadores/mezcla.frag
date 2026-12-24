@@ -1,30 +1,8 @@
 #version 440
+#extension GL_GOOGLE_include_directive : require
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transiciones. `a` sale, `b` entra; ambas en luz lineal. El resultado se codifica en sRGB.
-layout(location = 0) in vec2 v;
-layout(location = 0) out vec4 color;
-layout(std140, binding = 0) uniform U {
-    mat4 matriz;
-    vec4 zona;  // x: proporción ancho/alto, y: 1 si las texturas están de cabeza
-    vec4 datos; // x: avance 0..1, y: tipo, z: 1 si hay marca encima, w: ajuste a la pantalla, 1 con la tabla y 2 de Display P3 a sRGB
-    vec4 medida;
-    // Solo en la transición propia:
-    vec4 cortina; // forma, ángulo, suavidad y repeticiones
-    vec4 entra;   // x, y, escala y giro de donde viene la que entra
-    vec4 sale;    // y a dónde va la que sale
-};
-layout(binding = 1) uniform sampler2D ta;
-layout(binding = 2) uniform sampler2D tb;
-layout(binding = 3) uniform sampler2D marca; // luz lineal, con alfa premultiplicado
-
-layout(binding = 4) uniform sampler2D pantalla; // 33 cuadros en fila, uno por nivel de azul
-
-const float PI = 3.14159265;
-
-vec2 lugar(vec2 p) { return zona.y > 0.5 ? vec2(p.x, 1.0 - p.y) : p; }
-vec3 A(vec2 p) { return texture(ta, lugar(p)).rgb; }
-vec3 B(vec2 p) { return texture(tb, lugar(p)).rgb; }
-float suave(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+// Transiciones sencillas y la propia de la persona.
+#include "comun.glsl"
 
 vec3 fundido(float p) { return mix(A(v), B(v), suave(p)); }
 
@@ -125,14 +103,6 @@ float dentro(vec2 p)
     vec2 o = min(p, 1.0 - p) / max(fwidth(p), vec2(1e-6));
     return clamp(min(o.x, o.y) + 0.5, 0.0, 1.0);
 }
-float azar(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float manchas(vec2 p)
-{
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(azar(i), azar(i + vec2(1.0, 0.0)), f.x), mix(azar(i + vec2(0.0, 1.0)), azar(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-
 // La que arma la persona: una cortina y el viaje de cada imagen.
 vec3 propia(float p)
 {
@@ -162,45 +132,16 @@ vec3 propia(float p)
     return mix(fondo, B(clamp(pb, 0.0, 1.0)), m * dentro(pb));
 }
 
-vec3 aSrgb(vec3 c)
+vec3 transicion(int tipo, float p)
 {
-    c = clamp(c, 0.0, 1.0);
-    return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+    if (tipo == 0) return A(v);
+    if (tipo == 2) return barrido(p);
+    if (tipo == 3) return papelPicado(p);
+    if (tipo == 4) return biombo(p);
+    if (tipo == 5) return oleaje(p);
+    if (tipo == 6) return acercamiento(p);
+    if (tipo == 7) return propia(p);
+    return fundido(p);
 }
 
-vec3 enPantalla(vec3 c)
-{
-    const float n = 33.0;
-    vec3 q = clamp(c, 0.0, 1.0) * (n - 1.0);
-    float z = min(floor(q.b), n - 2.0);
-    vec2 p = vec2((q.r + 0.5) / (n * n), (q.g + 0.5) / n);
-    return mix(textureLod(pantalla, p + vec2(z / n, 0.0), 0.0).rgb, textureLod(pantalla, p + vec2((z + 1.0) / n, 0.0), 0.0).rgb, q.b - z);
-}
-
-void main()
-{
-    int tipo = int(datos.y + 0.5);
-    float p = datos.x;
-    vec3 c;
-    if (tipo == 0) c = A(v);
-    else if (tipo == 2) c = barrido(p);
-    else if (tipo == 3) c = papelPicado(p);
-    else if (tipo == 4) c = biombo(p);
-    else if (tipo == 5) c = oleaje(p);
-    else if (tipo == 6) c = acercamiento(p);
-    else if (tipo == 7) c = propia(p);
-    else c = fundido(p);
-    if (datos.z > 0.5) {
-        vec4 m = texture(marca, lugar(v));
-        c = m.rgb + c * (1.0 - m.a);
-    }
-    // Un grano menor que un nivel de color, para que los degradados suaves no salgan en franjas.
-    float grano = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-    if (datos.w > 1.5)
-        c = vec3(dot(c, vec3(1.2249402, -0.2249402, 0.0)), dot(c, vec3(-0.0420569, 1.0420569, 0.0)),
-                 dot(c, vec3(-0.0196376, -0.0786361, 1.0982736)));
-    c = aSrgb(c);
-    if (datos.w > 0.5 && datos.w < 1.5)
-        c = enPantalla(c);
-    color = vec4(c + grano / 255.0, 1.0);
-}
+#include "final.glsl"

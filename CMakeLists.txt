@@ -51,6 +51,7 @@ endif()
 
 # ---------------------------------------------------------------- Motor
 qt_add_library(motor STATIC
+    nucleo/plantillas.cpp nucleo/plantillas.h
     nucleo/proyecto.cpp nucleo/proyecto.h
     nucleo/archivo.cpp nucleo/archivo.h
     nucleo/zip.cpp nucleo/zip.h

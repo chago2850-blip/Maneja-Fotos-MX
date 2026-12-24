@@ -258,6 +258,28 @@ void probarEfectos(Dibujante &dib, const Proyecto &base, const QDir &dir)
         comprobar(parecido(antes.pixelColor(centro), rojo, 4) && parecido(despues.pixelColor(centro), b.fondo, 4) && x > 10 && y > 10,
                   QStringLiteral("transición propia %1: %2 / %3").arg(k).arg(x, 0, 'f', 1).arg(y, 0, 'f', 1));
     }
+    // Todas las transiciones empiezan exactamente en una imagen y terminan en la otra.
+    {
+        Proyecto p = base;
+        p.marca = {};
+        for (int i : {0, 1})
+            p.diapositivas[i].capas.resize(1);
+        p.diapositivas.resize(2);
+        for (const TipoTransicion &t : transiciones()) {
+            if (t.numero == 0)
+                continue;
+            p.diapositivas[1].transicion.tipo = QLatin1String(t.id);
+            const qint64 de = p.inicio(1), dura = p.solape(1);
+            Proyecto a = p, b = p;
+            a.diapositivas.resize(1);
+            b.diapositivas.removeFirst();
+            const double x = diferencia(dib.imagen(p, de), dib.imagen(a, de)), y = diferencia(dib.imagen(p, de + dura), dib.imagen(b, dura));
+            const QImage medio = dib.imagen(p, de + dura * 45 / 100);
+            const double m = std::min(diferencia(medio, dib.imagen(a, de)), diferencia(medio, dib.imagen(b, 0)));
+            comprobar(x < 1 && y < 1 && m > 3, QStringLiteral("transición %1: empieza a %2, termina a %3, a la mitad %4")
+                                                   .arg(QLatin1String(t.id)).arg(x, 0, 'f', 2).arg(y, 0, 'f', 2).arg(m, 0, 'f', 1));
+        }
+    }
     comparar(QStringLiteral("quitar un color"), pintar("clave", [&](Diapositiva &d) {
                  d.capas[0].clave = {true, rojo, 0.35, 0.15};
              }),

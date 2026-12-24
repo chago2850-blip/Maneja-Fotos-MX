@@ -67,7 +67,8 @@ class Editor : public QObject {
     Q_PROPERTY(bool hayAspecto READ hayAspecto NOTIFY fichaCambio)
     Q_PROPERTY(QVariantMap marca READ marca NOTIFY fichaCambio)
     Q_PROPERTY(QStringList movimientosTexto READ listaMovimientosTexto CONSTANT)
-    Q_PROPERTY(QVariantList estilosPase READ listaEstilosPase CONSTANT)
+    Q_PROPERTY(QVariantList plantillas READ listaPlantillas CONSTANT)
+    Q_PROPERTY(int muestras READ muestras NOTIFY muestrasCambio) // cambia cuando hay que volver a dibujar las muestras
     Q_PROPERTY(QVariantList curvas READ listaCurvas CONSTANT)
     Q_PROPERTY(int perdidos READ perdidos NOTIFY proyectoCambio)
     Q_PROPERTY(int importando READ importando NOTIFY importacionCambio)
@@ -108,7 +109,8 @@ public:
     QVariantMap capa() const;
     QVariantMap marca() const;
     QStringList listaMovimientosTexto() const;
-    QVariantList listaEstilosPase() const;
+    QVariantList listaPlantillas() const;
+    int muestras() const { return m_muestras; }
     QVariantMap musica() const; // la pista elegida
     QVariantList listaSonidos() const;
     QVariantList listaIconos() const;
@@ -247,8 +249,10 @@ public:
     Q_INVOKABLE void ajustarAMusica();
     // Busca el ritmo de la pista elegida y pone ahí los cambios de foto; ver Proyecto::alRitmo.
     Q_INVOKABLE void ajustarAlRitmo(int cada);
-    // Acomoda todo el pase de una vez: duraciones, transiciones, movimientos y, si se piden, título y final.
-    Q_INVOKABLE void armarPase(int estilo, const QString &titulo, const QString &final, bool conMusica);
+    // Viste todo el pase con una plantilla incluida; la portada y el cierre solo van si traen texto.
+    Q_INVOKABLE void usarPlantilla(const QString &id, const QString &titulo, const QString &cierre, bool conservar, bool conMusica);
+    Q_INVOKABLE void prepararMuestras();
+    Q_INVOKABLE void variarTransiciones(); // una distinta en cada cambio
     Q_INVOKABLE void importarMarca(const QUrl &archivo);
     Q_INVOKABLE void cambiarMarca(const QString &campo, double valor); // lugar, tamano, margen u opacidad
     Q_INVOKABLE void quitarMarca();
@@ -279,6 +283,7 @@ public:
 signals:
     void archivoCambio();
     void temasCambio();
+    void muestrasCambio();
     void presentandoCambio();
     void transicionesPropiasCambio();
     void proyectoCambio();
@@ -365,6 +370,7 @@ private:
     int numeroDeDiapositiva(const QString &id) const;
     bool m_presentando = false;
     int m_yaEspero = -1; // última diapositiva que ya se detuvo a esperar
+    int m_muestras = 0;
     QVariantList m_temas, m_estilos;
     QVariantList leerCarpeta(const QString &carpeta) const;
     bool guardarDiseno(Proyecto t, const QString &carpeta, const QString &nombre);

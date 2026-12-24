@@ -1121,7 +1121,6 @@ EstadoPieza estadoDePieza(const AnimacionTexto &a, double turno, int total, qint
 
 // ---------------------------------------------------------------- Geometría
 
-static const QString senaAdorno = QStringLiteral("adornoDeEstilo");
 
 Capa *fotoDe(Diapositiva &d)
 {
@@ -1171,10 +1170,7 @@ TransicionPropia TransicionPropia::deJson(const QJsonValue &j)
 
 // ---------------------------------------------------------------- Temas
 
-static const QString senaTema = QStringLiteral("deTema");
-
-// La foto o el video que la diapositiva muestra; lo demás es adorno.
-static const Capa *principalDe(const Diapositiva &d)
+const Capa *principalDe(const Diapositiva &d)
 {
     for (const Capa &c : d.capas)
         if ((c.tipo == TipoCapa::Imagen || c.tipo == TipoCapa::Video) && !c.extra.contains(senaAdorno) && !c.extra.contains(senaTema))

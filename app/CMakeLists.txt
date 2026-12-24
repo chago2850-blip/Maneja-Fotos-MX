@@ -29,7 +29,6 @@ qt_add_qml_module(maneja-fotos-mx
         qml/Colores.qml
         qml/Cuadro.qml
         qml/Deslizador.qml
-        qml/DialogoArmar.qml
         qml/DialogoDisco.qml
         qml/DialogoExportar.qml
         qml/DialogoExportaciones.qml
@@ -37,12 +36,15 @@ qt_add_qml_module(maneja-fotos-mx
         qml/DialogoIconos.qml
         qml/DialogoNube.qml
         qml/DialogoSonidos.qml
-        qml/DialogoTemas.qml
+        qml/DialogoTransiciones.qml
+        qml/DialogoPlantillas.qml
         qml/Escenario.qml
+        qml/Galeria.qml
         qml/Guardar.qml
         qml/Icono.qml
         qml/Interruptor.qml
         qml/MenuApp.qml
+        qml/Muestra.qml
         qml/OpcionMenu.qml
         qml/PanelCapa.qml
         qml/PanelDiapositiva.qml

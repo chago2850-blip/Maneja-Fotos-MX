@@ -5,6 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: raiz
     signal pedirMarca()
+    signal pedirTransiciones()
     readonly property var ficha: Editor.diapositiva
     readonly property bool hay: ficha.duracion !== undefined
     readonly property var marca: Editor.marca
@@ -74,21 +75,23 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: qsTr("La primera diapositiva no lleva transición. Se guarda por si la mueves.")
         }
-        Grid {
-            id: rejilla
+        Boton {
             Layout.fillWidth: true
-            columns: Math.max(2, Math.floor(width / 128))
-            spacing: 5
-            Repeater {
-                model: Editor.transiciones
-                Boton {
-                    required property var modelData
-                    width: (rejilla.width - (rejilla.columns - 1) * rejilla.spacing) / rejilla.columns
-                    text: modelData.nombre
-                    checked: raiz.ficha.transicion === modelData.id
-                    onClicked: Editor.cambiarDiapositiva("transicion", modelData.id)
-                }
+            principal: true
+            text: qsTr("Elegir entre %1 transiciones").arg(Editor.transiciones.length - 1)
+            onClicked: raiz.pedirTransiciones()
+        }
+        RowLayout {
+            spacing: 4
+            Selector {
+                Layout.fillWidth: true
+                readonly property var lista: Editor.transiciones.concat(raiz.ficha.transicion === "propia" ? [{ id: "propia", nombre: qsTr("La tuya") }] : [])
+                model: lista.map(t => t.nombre)
+                currentIndex: lista.findIndex(t => t.id === raiz.ficha.transicion)
+                Accessible.name: qsTr("Transición")
+                onActivated: i => Editor.cambiarDiapositiva("transicion", lista[i].id)
             }
+            Boton { icono: "reproducir"; ayuda: qsTr("Verla en el pase"); enabled: Editor.actual > 0; onClicked: Editor.probarTransicion() }
         }
         Deslizador { enabled: raiz.ficha.transicion !== "corte"; nombre: qsTr("Duración"); valor: raiz.ficha.duracionTransicion ?? 1; de: 0.1; a: 5; decimales: 1; unidad: "s"; neutro: 1; onCambio: v => Editor.cambiarDiapositiva("duracionTransicion", v) }
         Rotulo {

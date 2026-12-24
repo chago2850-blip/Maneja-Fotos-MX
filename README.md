@@ -14,7 +14,7 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 - Cada diapositiva puede llevar varias capas de foto, video y texto, con posición, escala, giro, perspectiva, recorte y opacidad.
 - Color y luz, desenfoque, enfoque, viñeta, fondo verde transparente, bordes, sombras, formas, máscaras, grupos y 18 modos de fusión.
 - Títulos que entran y salen por letra, palabra o renglón, y video de 0.1× a 10× sin cambiar el tono del sonido.
-- Asistente que arma el pase completo en cuatro estilos y lo ajusta a la canción.
+- Quince plantillas (boda, fiesta, México lindo, ofrenda, viaje, cine, blanco y negro y más) que cambian el aspecto de todo el pase sin tocar tus fotos ni su orden, y lo ajustan a la canción.
 - Cambios de foto al ritmo de la canción, que la app detecta sola.
 - Estilos de diapositiva con un toque: fondo suave, marco, instantánea, círculo y cine.
 - Capas de ajuste y títulos con datos automáticos de cada foto (nombre, fecha, número).
@@ -22,8 +22,8 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 - Video H.264 o AV1, con fila de exportaciones que se puede pausar mientras sigues editando.
 - Fotos RAW de cámara y panorámicas que se recorren de orilla a orilla.
 - Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
-- Transiciones propias, desde el fundido hasta el papel picado y las fotos en piezas. También puedes guardar las tuyas.
-- Temas y estilos de diapositiva que se guardan y se usan en otros pases.
+- Treinta y cuatro transiciones de diseño propio: luz, 3D, papel y fiesta, con muestras en movimiento hechas con tus fotos. También puedes guardar las tuyas.
+- Guarda el diseño de un pase como plantilla y tus estilos de diapositiva para usarlos en otros.
 - Trayectorias curvas, desenfoque de movimiento y cámara lenta suave.
 - Varias pistas de música, con forma de onda, volumen por puntos, y bajada automática cuando suena un video.
 - Tu propia marca o logotipo, si quieres.

@@ -5,6 +5,7 @@
 
 #include <rhi/qrhi.h>
 
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -83,7 +84,7 @@ private:
         float pieza[4];
     };
 
-    void preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino, bool niveles);
+    void preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino, bool niveles, int familia);
     std::vector<Paso> capas(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, qint64 t, QSizeF lienzo);
     std::vector<Dibujo> capa(QRhiResourceUpdateBatch *u, const Proyecto &p, const Diapositiva &d, const Capa &c, qint64 t,
                              QSizeF lienzo);
@@ -124,7 +125,8 @@ private:
     QColorSpace m_pantalla;
     bool m_enPantalla = false, m_pantallaCambio = true, m_tablaAmplia = false;
     int m_ajuste = 0; // 0: ninguno, 1: con la tabla, 2: de Display P3 a sRGB
-    std::unique_ptr<QRhiGraphicsPipeline> m_dibujoCapa, m_dibujoFusion, m_dibujoMezcla;
+    std::unique_ptr<QRhiGraphicsPipeline> m_dibujoCapa, m_dibujoFusion;
+    std::array<std::unique_ptr<QRhiGraphicsPipeline>, 4> m_dibujosMezcla;
     std::unordered_map<std::string, Subida> m_subidas;
     std::vector<char> m_cola;
     quint32 m_paso = 0;

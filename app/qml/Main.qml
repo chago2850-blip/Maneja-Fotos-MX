@@ -74,8 +74,8 @@ ApplicationWindow {
     Action { id: aGuardar; text: qsTr("Guardar"); shortcut: "Ctrl+S"; onTriggered: ventana.guardar() }
     Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: "Ctrl+Shift+S"; onTriggered: ventana.guardarEn(guardarComo, "mfmx") }
     Action { id: aBuscar; text: qsTr("Buscar archivos perdidos…"); enabled: Editor.perdidos > 0; onTriggered: carpetaPerdidos.open() }
-    Action { id: aArmar; text: qsTr("Armar el pase…"); enabled: Editor.cuenta > 0; onTriggered: armar.open() }
-    Action { id: aTemas; text: qsTr("Temas…"); onTriggered: temas.open() }
+    Action { id: aPlantillas; text: qsTr("Plantillas…"); shortcut: "Ctrl+T"; enabled: Editor.cuenta > 0; onTriggered: plantillas.open() }
+    Action { id: aTransiciones; text: qsTr("Transiciones…"); enabled: Editor.cuenta > 0; onTriggered: transiciones.open() }
     Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0; onTriggered: exportar.open() }
     Action { id: aPresentar; text: qsTr("Presentar a pantalla completa"); shortcut: "F5"; enabled: Editor.cuenta > 0; onTriggered: Editor.presentar(true) }
     Action { id: aWeb; text: qsTr("Exportar para el navegador…"); enabled: Editor.cuenta > 0; onTriggered: ventana.guardarEn(paginaWeb, "html") }
@@ -118,8 +118,8 @@ ApplicationWindow {
                     OpcionMenu { action: aGuardarComo }
                     OpcionMenu { action: aBuscar }
                     OpcionMenu { action: aNube; visible: !Editor.movil; height: visible ? implicitHeight : 0 }
-                    OpcionMenu { action: aArmar }
-                    OpcionMenu { action: aTemas }
+                    OpcionMenu { action: aPlantillas }
+                    OpcionMenu { action: aTransiciones }
                     OpcionMenu { action: aPresentar }
                     OpcionMenu { action: aExportar }
                     OpcionMenu { action: aWeb }
@@ -141,6 +141,7 @@ ApplicationWindow {
             }
             Boton { plano: true; icono: "deshacer"; ayuda: qsTr("Deshacer"); enabled: Editor.puedeDeshacer; onClicked: Editor.deshacer() }
             Boton { plano: true; icono: "rehacer"; ayuda: qsTr("Rehacer"); enabled: Editor.puedeRehacer; onClicked: Editor.rehacer() }
+            Boton { icono: "plantilla"; text: ventana.compacta ? "" : qsTr("Plantillas"); ayuda: qsTr("Cambiar el aspecto de todo el pase"); enabled: Editor.cuenta > 0; onClicked: plantillas.open() }
             Boton {
                 id: formato
                 readonly property var opciones: [
@@ -241,7 +242,7 @@ ApplicationWindow {
                     width: hoja.width - 10
                     implicitHeight: [pCapa, pDiapositiva, pMusica][ventana.pestana].implicitHeight
                     PanelCapa { id: pCapa; width: parent.width; visible: ventana.pestana === 0; onPedirCapa: fotosCapa.open(); onPedirIcono: c => iconos.pedir(c) }
-                    PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1; onPedirMarca: imagenMarca.open() }
+                    PanelDiapositiva { id: pDiapositiva; width: parent.width; visible: ventana.pestana === 1; onPedirMarca: imagenMarca.open(); onPedirTransiciones: transiciones.open() }
                     PanelMusica { id: pMusica; width: parent.width; visible: ventana.pestana === 2; onPedirMusica: otra => { cancion.otraPista = otra; cancion.open() }; onPedirSonido: sonidos.open() }
                 }
                 Connections {
@@ -266,7 +267,7 @@ ApplicationWindow {
             Tendedero {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                onPedirTransicion: ventana.pestana = 1
+                onPedirTransicion: { ventana.pestana = 1; transiciones.open() }
             }
         }
     }
@@ -344,11 +345,11 @@ ApplicationWindow {
         dialogo.selectedFile = dialogo.currentFolder + "/" + encodeURIComponent(Editor.titulo) + "." + tipo
         dialogo.open()
     }
-    DialogoArmar { id: armar }
     FileDialog { id: paginaWeb; fileMode: FileDialog.SaveFile; defaultSuffix: "html"; nameFilters: [qsTr("Página web") + " (*.html)"]; onAccepted: Editor.exportarWeb(selectedFile, 1080) }
     DialogoSonidos { id: sonidos }
     DialogoIconos { id: iconos }
-    DialogoTemas { id: temas; onPedirPase: paseTema.open() }
+    DialogoPlantillas { id: plantillas; onPedirPase: paseTema.open() }
+    DialogoTransiciones { id: transiciones }
     FileDialog { id: paseTema; nameFilters: ventana.tiposProyecto; onAccepted: Editor.usarPaseComoTema(selectedFile) }
     DialogoExportar {
         id: exportar

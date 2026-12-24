@@ -4,6 +4,7 @@
 #include "medios/ritmo.h"
 #include "medios/sonidos.h"
 #include "nucleo/archivo.h"
+#include "nucleo/plantillas.h"
 #include "render/compositor.h"
 #include "render/iconos.h"
 #include "render/paseweb.h"
@@ -25,6 +26,7 @@
 #include <QPermissions>
 #include <QPolygonF>
 #include <QRegularExpression>
+#include <QRandomGenerator>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QThreadPool>
@@ -174,7 +176,7 @@ void Editor::refrescar()
     const int capas = m_actual < 0 ? 0 : int(m_p.diapositivas[m_actual].capas.size());
     m_capa = std::clamp(m_capa, capas ? 0 : -1, capas - 1);
     m_posicion = std::clamp<qint64>(m_posicion, 0, m_p.duracion());
-    m_miniaturas->fijar(m_p);
+    m_miniaturas->fijar(m_p, d() ? d()->id : QString());
 
     const QStringList faltan = mediosPerdidos(m_p);
     m_idsPerdidos = QSet<QString>(faltan.begin(), faltan.end());
@@ -2242,84 +2244,27 @@ void Editor::quitarMarca()
     cambiado();
 }
 
-namespace {
-struct EstiloPase {
-    double foto, transicion; // segundos
-    QList<const char *> transiciones, movimientos;
-    MovimientoTexto titulo;
-    PiezaTexto pieza;
-    const char *fuente;
-    QColor fondo, letra;
-};
-const QList<EstiloPase> &estilosPase()
+QVariantList Editor::listaPlantillas() const
 {
-    static const QList<EstiloPase> e{
-        {6, 1.5, {"fundido"}, {"acercar", "alejar"}, MovimientoTexto::Aparecer, PiezaTexto::Palabra, "Fraunces", "#141314", "#FFF6E5"},
-        {4, 0.8, {"papel-picado", "barrido", "oleaje"}, {"izquierda", "acercar", "derecha", "alejar", "arriba"}, MovimientoTexto::Subir, PiezaTexto::Palabra, "Pacifico", "#D81E72", "#FFF6E5"},
-        {2, 0.3, {"corte", "acercamiento", "corte", "barrido"}, {"acercar", "derecha", "alejar", "izquierda"}, MovimientoTexto::Crecer, PiezaTexto::Palabra, "Anton", "#3A1029", "#FFC93C"},
-        {5, 1, {"fundido"}, {"quieto"}, MovimientoTexto::Escribir, PiezaTexto::Letra, "Figtree", "#FFFFFF", "#201A1D"},
-    };
-    return e;
-}
-} // namespace
-
-QVariantList Editor::listaEstilosPase() const
-{
-    return {QVariantMap{{"nombre", tr("Recuerdos")}, {"nota", tr("Lento y suave, para fotos de familia.")}},
-            QVariantMap{{"nombre", tr("Fiesta")}, {"nota", tr("Alegre, con transiciones de papel picado.")}},
-            QVariantMap{{"nombre", tr("Ritmo rápido")}, {"nota", tr("Fotos cortas, para redes y viajes.")}},
-            QVariantMap{{"nombre", tr("Exposición")}, {"nota", tr("Fotos quietas y completas, sin distracciones.")}}};
+    QVariantList r;
+    for (const InfoPlantilla &p : mf::plantillas())
+        r.append(QVariantMap{{"id", QLatin1String(p.id)}, {"nombre", QCoreApplication::translate("Plantillas", p.nombre)}, {"nota", QCoreApplication::translate("Plantillas", p.nota)}});
+    return r;
 }
 
-void Editor::armarPase(int estilo, const QString &titulo, const QString &final, bool conMusica)
+void Editor::usarPlantilla(const QString &id, const QString &titulo, const QString &cierre, bool conservar, bool conMusica)
 {
-    if (!cuenta() || estilo < 0 || estilo >= estilosPase().size())
+    if (!cuenta())
         return;
-    const EstiloPase &e = estilosPase()[estilo];
+    pausar();
     tocar();
-    auto letrero = [&](const QString &texto) {
-        Diapositiva x;
-        x.id = nuevoId();
-        x.nombre = texto;
-        x.fondo = e.fondo;
-        Capa k;
-        k.id = nuevoId();
-        k.tipo = TipoCapa::Texto;
-        k.texto.contenido = texto;
-        k.texto.fuente = QLatin1String(e.fuente);
-        k.texto.color = e.letra;
-        k.texto.tamano = 0.13;
-        k.texto.sombra = false;
-        k.animaTexto.entra = e.titulo;
-        k.animaTexto.pieza = e.pieza;
-        x.capas.append(k);
-        return x;
-    };
-    int n = 0;
-    for (Diapositiva &x : m_p.diapositivas) {
-        Capa *foto = fotoDe(x);
-        if (foto) {
-            x.cambiarDuracion(desdeSegundos(e.foto));
-            const auto *m = e.movimientos[n % e.movimientos.size()];
-            mover(*foto, QLatin1String(m), x.duracion);
-            if (qstrcmp(m, "quieto") == 0)
-                foto->encaje = Encaje::Contener;
-        }
-        x.transicion.tipo = QLatin1String(e.transiciones[n % e.transiciones.size()]);
-        x.transicion.duracion = desdeSegundos(e.transicion);
-        ++n;
-    }
-    if (!titulo.trimmed().isEmpty())
-        m_p.diapositivas.prepend(letrero(titulo.trimmed()));
-    if (!final.trimmed().isEmpty())
-        m_p.diapositivas.append(letrero(final.trimmed()));
-    for (Diapositiva *x : {&m_p.diapositivas.first(), &m_p.diapositivas.last()})
-        if (x->capas.size() == 1 && x->capas.first().tipo == TipoCapa::Texto)
-            x->transicion.duracion = desdeSegundos(e.transicion);
+    m_p = conPlantilla(m_p, id, titulo, cierre, conservar);
     m_actual = 0;
     m_capa = -1;
+    m_instante = 0;
+    m_posicion = 0;
     bool cabe = true;
-    if (conMusica && !m_p.audio.isEmpty()) {
+    if (conMusica && !conservar && !m_p.audio.isEmpty()) {
         const Proyecto antes = m_p;
         // Con menos de un segundo por foto no se alcanza a ver nada.
         const double cancion = musica()["duracion"].toDouble();
@@ -2330,6 +2275,32 @@ void Editor::armarPase(int estilo, const QString &titulo, const QString &final, 
     cambiado();
     if (!cabe)
         emit aviso(tr("La canción es demasiado corta para tantas diapositivas, así que el pase conservó su duración."), true);
+}
+
+void Editor::prepararMuestras()
+{
+    m_miniaturas->fijar(m_p, d() ? d()->id : QString());
+    ++m_muestras;
+    emit muestrasCambio();
+}
+
+void Editor::variarTransiciones()
+{
+    if (cuenta() < 2)
+        return;
+    tocar();
+    // Todas menos el corte, sin repetir hasta agotarlas y en otro orden cada vez.
+    QStringList tipos;
+    for (const TipoTransicion &t : mf::transiciones())
+        if (t.numero > 0)
+            tipos.append(QLatin1String(t.id));
+    std::shuffle(tipos.begin(), tipos.end(), *QRandomGenerator::global());
+    for (int i = 1; i < cuenta(); ++i) {
+        Transicion &t = m_p.diapositivas[i].transicion;
+        t.tipo = tipos[i % tipos.size()];
+        t.duracion = std::max<qint64>(t.duracion, baseTiempo * 3 / 2);
+    }
+    cambiado();
 }
 
 void Editor::ajustarAMusica()

@@ -26,6 +26,34 @@ const std::vector<TipoTransicion> &transiciones()
         {"biombo", QT_TRANSLATE_NOOP("Transiciones", "Biombo"), 4},
         {"oleaje", QT_TRANSLATE_NOOP("Transiciones", "Oleaje"), 5},
         {"acercamiento", QT_TRANSLATE_NOOP("Transiciones", "Acercamiento"), 6},
+        {"fuga-de-luz", QT_TRANSLATE_NOOP("Transiciones", "Fuga de luz"), 10},
+        {"destello", QT_TRANSLATE_NOOP("Transiciones", "Destello"), 11},
+        {"luces-de-fiesta", QT_TRANSLATE_NOOP("Transiciones", "Luces de fiesta"), 13},
+        {"polvo-de-oro", QT_TRANSLATE_NOOP("Transiciones", "Polvo de oro"), 17},
+        {"fuegos-artificiales", QT_TRANSLATE_NOOP("Transiciones", "Fuegos artificiales"), 18},
+        {"brasas", QT_TRANSLATE_NOOP("Transiciones", "Brasas"), 12},
+        {"tinta", QT_TRANSLATE_NOOP("Transiciones", "Tinta"), 14},
+        {"prisma", QT_TRANSLATE_NOOP("Transiciones", "Prisma"), 19},
+        {"caleidoscopio", QT_TRANSLATE_NOOP("Transiciones", "Caleidoscopio"), 16},
+        {"falla-digital", QT_TRANSLATE_NOOP("Transiciones", "Falla digital"), 15},
+        {"exhibicion", QT_TRANSLATE_NOOP("Transiciones", "Sala de exhibición"), 25},
+        {"cubo", QT_TRANSLATE_NOOP("Transiciones", "Cubo"), 20},
+        {"puertas", QT_TRANSLATE_NOOP("Transiciones", "Puertas"), 22},
+        {"voltear", QT_TRANSLATE_NOOP("Transiciones", "Voltear"), 26},
+        {"latigazo", QT_TRANSLATE_NOOP("Transiciones", "Latigazo"), 23},
+        {"torbellino", QT_TRANSLATE_NOOP("Transiciones", "Torbellino"), 24},
+        {"remolino", QT_TRANSLATE_NOOP("Transiciones", "Remolino"), 29},
+        {"mosaico", QT_TRANSLATE_NOOP("Transiciones", "Mosaico"), 27},
+        {"burbujas", QT_TRANSLATE_NOOP("Transiciones", "Burbujas"), 28},
+        {"pagina", QT_TRANSLATE_NOOP("Transiciones", "Vuelta de página"), 21},
+        {"rasgado", QT_TRANSLATE_NOOP("Transiciones", "Papel rasgado"), 32},
+        {"confeti", QT_TRANSLATE_NOOP("Transiciones", "Confeti"), 31},
+        {"cempasuchil", QT_TRANSLATE_NOOP("Transiciones", "Cempasúchil"), 30},
+        {"talavera", QT_TRANSLATE_NOOP("Transiciones", "Talavera"), 34},
+        {"sarape", QT_TRANSLATE_NOOP("Transiciones", "Sarape"), 33},
+        {"telon", QT_TRANSLATE_NOOP("Transiciones", "Telón"), 35},
+        {"brochazos", QT_TRANSLATE_NOOP("Transiciones", "Brochazos"), 36},
+        {"panal", QT_TRANSLATE_NOOP("Transiciones", "Panal"), 37},
     };
     return lista;
 }
@@ -61,7 +89,7 @@ quint32 Compositor::escribir(const Datos &d)
     return en;
 }
 
-void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino, bool niveles)
+void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTarget *destino, bool niveles, int familia)
 {
     static const float cuadrado[] = {0, 0, 0, 1, 1, 0, 1, 1};
     if (!m_vertices) {
@@ -128,11 +156,14 @@ void Compositor::preparar(QRhiResourceUpdateBatch *u, QSize tamano, QRhiRenderTa
         m_enlacesCapa->create();
         m_dibujoCapa = tuberia("capa.frag", m_enlacesCapa.get(), m_paseLienzo.get(), true);
     }
-    if (!m_dibujoMezcla || !m_paseFinal->isCompatible(destino->renderPassDescriptor())) {
-        m_dibujoMezcla.reset();
+    if (!m_paseFinal || !m_paseFinal->isCompatible(destino->renderPassDescriptor())) {
+        m_dibujosMezcla = {};
         m_paseFinal.reset(destino->renderPassDescriptor()->newCompatibleRenderPassDescriptor());
-        m_dibujoMezcla = tuberia("mezcla.frag", enlazar({0, 1, 0, conPantalla}), m_paseFinal.get(), false);
     }
+    // Cada familia de transiciones se prepara la primera vez que se usa: compilarlas todas al abrir tarda.
+    static const char *const familias[] = {"mezcla.frag", "luces.frag", "espacio.frag", "papel.frag"};
+    if (!m_dibujosMezcla[familia])
+        m_dibujosMezcla[familia] = tuberia(familias[familia], enlazar({0, 1, 0, conPantalla}), m_paseFinal.get(), false);
     if (!m_dibujoFusion)
         m_dibujoFusion = tuberia("fusion.frag", enlazar({0, 0, 0}), m_paseLienzo.get(), false);
 }
@@ -545,7 +576,9 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
             return c.tipo == TipoCapa::Ajuste && (c.ajustes.desenfoque.animado() || c.ajustes.desenfoque.inicial() > 0);
         });
     });
-    preparar(u, tamano, destino, niveles);
+    const int numero = ahora.b >= 0 ? numeroDe(p.diapositivas[ahora.b].transicion.tipo) : 0;
+    const int familia = numero / 10; // las decenas dicen en qué sombreador está cada transición
+    preparar(u, tamano, destino, niveles, familia);
     ajustarPantalla(u, p.gamaAmplia);
 
     std::vector<Paso> pasos[2];
@@ -559,10 +592,10 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
     Datos f = pantallaCompleta();
     f.zona[0] = float(tamano.width()) / float(tamano.height());
     f.datos[0] = float(ahora.avance);
-    f.datos[1] = ahora.b >= 0 ? float(numeroDe(p.diapositivas[ahora.b].transicion.tipo)) : 0.f;
+    f.datos[1] = float(numero);
     f.datos[2] = marca.empty() ? 0.f : 1.f;
     f.datos[3] = float(m_ajuste);
-    if (f.datos[1] == 7.f) {
+    if (numero == 7) {
         const TransicionPropia y = p.diapositivas[ahora.b].transicion.propia.value_or(TransicionPropia());
         poner(f.tono, int(y.cortina), qDegreesToRadians(y.angulo), y.suavidad, y.repetir);
         poner(f.efecto, y.entra.x, y.entra.y, y.entra.escala, qDegreesToRadians(y.entra.giro));
@@ -663,7 +696,7 @@ void Compositor::componer(QRhiCommandBuffer *cb, const Proyecto &p, qint64 t, QR
     }
     cb->beginPass(destino, Qt::black, {1.f, 0}, u);
     if (ahora.a >= 0) {
-        cb->setGraphicsPipeline(m_dibujoMezcla.get());
+        cb->setGraphicsPipeline(m_dibujosMezcla[familia].get());
         cb->setViewport(ventana);
         dibujar(enlazar({lienzos[0], lienzos[1], marca.empty() ? lienzos[0] : 3, conPantalla}), enFinal);
     }

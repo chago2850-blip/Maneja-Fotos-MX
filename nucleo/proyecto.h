@@ -422,10 +422,15 @@ QString textoResuelto(const Proyecto &p, const Diapositiva &d, const QString &te
 // para que cambiar de estilo quite solo lo que puso el anterior.
 enum class EstiloFoto { Sencilla, FondoSuave, Marco, Instantanea, Circulo, Cine };
 constexpr int cuantosEstilosFoto = 6;
+inline const QString senaAdorno = QStringLiteral("adornoDeEstilo");
 // La foto principal, sin contar los adornos de un estilo; nulo si no tiene.
 Capa *fotoDe(Diapositiva &d);
 // Falso si la diapositiva no tiene foto.
 bool darEstilo(Diapositiva &d, EstiloFoto e);
+
+inline const QString senaTema = QStringLiteral("deTema"); // en `extra` de lo que puso un tema
+// La foto o el video que la diapositiva muestra; lo demás es adorno.
+const Capa *principalDe(const Diapositiva &d);
 
 // El diseño de un pase, sin las fotos y los videos de la persona: queda una seña donde va cada uno.
 Proyecto comoTema(const Proyecto &p);

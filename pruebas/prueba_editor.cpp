@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/editor.h"
+#include "app/miniaturas.h"
 #include "medios/ritmo.h"
 #include "medios/sonidos.h"
 #include "medios/mezclador.h"
 #include "nucleo/archivo.h"
 #include "render/compositor.h"
+#include "render/iconos.h"
 
 #include <QAbstractItemModelTester>
 #include <QFontDatabase>
@@ -463,7 +465,7 @@ private slots:
         QCOMPARE(e.pistas().size(), 1);
     }
 
-    void armarPase()
+    void plantillas()
     {
         Editor e(nullptr);
         e.importar(m_fotos);
@@ -473,10 +475,24 @@ private slots:
         e.importarMusica(QUrl::fromLocalFile(cancion));
         QTRY_COMPARE(e.pistas().size(), 1);
         const Proyecto antes = e.proyecto();
-        for (int i = 0; i < e.listaEstilosPase().size(); ++i) {
-            e.armarPase(i, "Boda de Ana", "Fin", true);
+        QVERIFY(e.listaPlantillas().size() >= 15);
+        for (const QVariant &pl : e.listaPlantillas()) {
+            const QString id = pl.toMap()["id"].toString();
+            e.usarPlantilla(id, "Boda de Ana", "Fin", false, true);
             QCOMPARE(e.cuenta(), 6);
-            QCOMPARE(e.proyecto().diapositivas.first().capas.first().texto.contenido, "Boda de Ana");
+            const auto con = [](const Diapositiva &d, const char *t) {
+                return std::any_of(d.capas.begin(), d.capas.end(), [&](const Capa &c) { return c.texto.contenido == QLatin1String(t); });
+            };
+            QVERIFY2(con(e.proyecto().diapositivas.first(), "Boda de Ana") && con(e.proyecto().diapositivas.last(), "Fin"), qPrintable(id));
+            // Cada foto sigue en su lugar, y no aparece ningún archivo que el pase no tuviera.
+            for (int i = 0; i < 4; ++i)
+                QCOMPARE(principalDe(e.proyecto().diapositivas[i + 1])->medio, principalDe(antes.diapositivas[i])->medio);
+            QCOMPARE(e.proyecto().medios, antes.medios);
+            for (const Diapositiva &d : e.proyecto().diapositivas)
+                for (const Capa &c : d.capas) {
+                    QVERIFY((c.tipo != TipoCapa::Imagen && c.tipo != TipoCapa::Video) || e.proyecto().medio(c.medio));
+                    QVERIFY2(c.texto.icono.isEmpty() || !caminoIcono(c.texto.icono).isEmpty(), qPrintable(c.texto.icono));
+                }
             QVERIFY(std::abs(e.duracion() - 20) < 0.05);
             for (const Diapositiva &d : e.proyecto().diapositivas)
                 QVERIFY2(std::any_of(mf::transiciones().begin(), mf::transiciones().end(), [&](const auto &t) { return d.transicion.tipo == QLatin1String(t.id); }),
@@ -487,6 +503,38 @@ private slots:
             e.deshacer();
             QCOMPARE(e.proyecto(), antes);
         }
+        // Cambiar de plantilla no deja nada de la anterior.
+        e.usarPlantilla("fiesta", "Uno", "", true, false);
+        QCOMPARE(e.cuenta(), 5);
+        for (int i = 0; i < 4; ++i)
+            QCOMPARE(e.proyecto().diapositivas[i + 1].duracion, antes.diapositivas[i].duracion);
+        e.usarPlantilla("clasico", "", "", true, false);
+        QCOMPARE(e.cuenta(), 4);
+        const QList<Capa> una = e.proyecto().diapositivas[0].capas;
+        QVERIFY(una.size() <= 2);
+
+        e.variarTransiciones();
+        QSet<QString> tipos;
+        for (int i = 1; i < 4; ++i)
+            tipos.insert(e.proyecto().diapositivas[i].transicion.tipo);
+        QCOMPARE(tipos.size(), 3);
+
+        // Las muestras en movimiento, pedidas como las pide la ventana.
+        Miniaturas m;
+        const auto pedir = [&m](const char *cual) {
+            std::unique_ptr<QQuickImageResponse> r(m.requestImageResponse(QLatin1String(cual), QSize(0, 36)));
+            QSignalSpy lista(r.get(), &QQuickImageResponse::finished);
+            lista.wait(20000);
+            const std::unique_ptr<QQuickTextureFactory> t(r->textureFactory());
+            return t ? t->image() : QImage();
+        };
+        m.fijar(e.proyecto(), e.proyecto().diapositivas[2].id);
+        const QImage hoja = pedir("transicion/cubo/1");
+        QCOMPARE(hoja.size(), QSize(64 * 6, 36 * 4));
+        QVERIFY(hoja.copy(0, 0, 64, 36) != hoja.copy(64 * 5, 36 * 3, 64, 36));
+        QCOMPARE(pedir("plantilla/boda/1").size(), QSize(64 * 6, 36 * 7));
+        m.fijar(Proyecto::nuevo()); // sin fotos usa colores
+        QCOMPARE(pedir("transicion/talavera/2").size(), QSize(64 * 6, 36 * 4));
     }
 
     void ritmo()
