@@ -229,6 +229,25 @@ private slots:
         QVERIFY(QDir(m_dir.path()).entryList({"cancelado*"}).isEmpty());
     }
 
+    void recorrerPanoramica()
+    {
+        QImage im(1200, 200, QImage::Format_RGB32);
+        im.fill(Qt::blue);
+        const QString ruta = m_dir.filePath("panorama.png");
+        QVERIFY(im.save(ruta));
+        Editor e(nullptr);
+        e.importar({QUrl::fromLocalFile(ruta)});
+        QVERIFY(esperarImportacion(e, 1));
+        e.aplicarMovimiento("recorrer");
+        // Empieza con la orilla izquierda pegada a la de la pantalla y termina con la derecha.
+        const Diapositiva &d = e.proyecto().diapositivas[0];
+        const QSizeF lienzo = e.proyecto().lienzo;
+        const QRectF ini = transformar(d, d.capas[0], 0, im.size(), lienzo).mapRect(QRectF(0, 0, 1, 1)),
+                     fin = transformar(d, d.capas[0], d.duracion, im.size(), lienzo).mapRect(QRectF(0, 0, 1, 1));
+        QVERIFY(std::abs(ini.left()) < 1 && std::abs(fin.right() - lienzo.width()) < 1 && ini.width() > lienzo.width() * 3);
+        QVERIFY(std::abs(ini.top()) < 1 && std::abs(ini.height() - lienzo.height()) < 1);
+    }
+
     void filaDeExportaciones()
     {
         Editor e(nullptr);

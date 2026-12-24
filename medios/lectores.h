@@ -5,6 +5,7 @@
 
 #include <QImage>
 
+#include <climits>
 #include <memory>
 
 namespace mf {
@@ -20,6 +21,11 @@ QDateTime fechaDe(const QString &ruta);
 // Fotos HEIC de los teléfonos, que Qt no abre en todos los sistemas. Vacía si no se puede leer.
 bool esHeif(const QString &ruta);
 QImage leerHeif(const QString &ruta, QString *error = nullptr);
+
+// Fotos sin revelar de las cámaras (CR3, NEF, ARW, DNG y más). Se revelan con el balance de blancos de la cámara.
+bool esRaw(const QString &ruta);
+QSize medirRaw(const QString &ruta); // rápido: no revela
+QImage leerRaw(const QString &ruta, int lado = INT_MAX); // a mitad de tamaño si con eso alcanza para `lado`
 
 // Entrega el cuadro visible en un instante. Leer hacia adelante es rápido; retroceder busca.
 class LectorVideo {

@@ -40,7 +40,7 @@ ApplicationWindow {
     function guardar() {
         if (Editor.tieneArchivo)
             return Editor.guardar()
-        guardarComo.open()
+        ventana.guardarEn(guardarComo, "mfmx")
         return false
     }
 
@@ -50,13 +50,13 @@ ApplicationWindow {
     Action { id: aNuevo; text: qsTr("Nuevo pase"); shortcut: "Ctrl+N"; onTriggered: ventana.alTerminar(() => Editor.nuevo()) }
     Action { id: aAbrir; text: qsTr("Abrir…"); shortcut: "Ctrl+O"; onTriggered: ventana.alTerminar(() => abrir.open()) }
     Action { id: aGuardar; text: qsTr("Guardar"); shortcut: "Ctrl+S"; onTriggered: ventana.guardar() }
-    Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: "Ctrl+Shift+S"; onTriggered: guardarComo.open() }
+    Action { id: aGuardarComo; text: qsTr("Guardar como…"); shortcut: "Ctrl+Shift+S"; onTriggered: ventana.guardarEn(guardarComo, "mfmx") }
     Action { id: aBuscar; text: qsTr("Buscar archivos perdidos…"); enabled: Editor.perdidos > 0; onTriggered: carpetaPerdidos.open() }
     Action { id: aArmar; text: qsTr("Armar el pase…"); enabled: Editor.cuenta > 0; onTriggered: armar.open() }
     Action { id: aExportar; text: qsTr("Exportar video…"); shortcut: "Ctrl+E"; enabled: Editor.cuenta > 0; onTriggered: exportar.open() }
     Action { id: aExportaciones; text: qsTr("Ver exportaciones"); enabled: Editor.exportaciones.length > 0; onTriggered: exportaciones.open() }
     Action { id: aImagenes; text: qsTr("Exportar imágenes…"); enabled: aExportar.enabled; onTriggered: imagenes.open() }
-    Action { id: aRespaldo; text: qsTr("Respaldar con fotos y música…"); enabled: aExportar.enabled; onTriggered: respaldo.open() }
+    Action { id: aRespaldo; text: qsTr("Respaldar con fotos y música…"); enabled: aExportar.enabled; onTriggered: ventana.guardarEn(respaldo, "zip") }
     Action { id: aAcerca; text: qsTr("Acerca de Maneja-Fotos-MX"); onTriggered: acerca.open() }
     Shortcut { sequences: [StandardKey.Undo]; onActivated: Editor.deshacer() }
     Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; onActivated: Editor.rehacer() }
@@ -257,7 +257,7 @@ ApplicationWindow {
     }
 
     // ---------------------------------------------------------- Archivos
-    readonly property var tiposFoto: [qsTr("Fotos y videos") + " (*.jpg *.jpeg *.png *.webp *.heic *.heif *.avif *.gif *.bmp *.tif *.tiff *.mp4 *.mov *.m4v *.mkv *.avi *.webm *.mpg *.mts)", qsTr("Todos los archivos") + " (*)"]
+    readonly property var tiposFoto: [qsTr("Fotos y videos") + " (*.jpg *.jpeg *.png *.webp *.heic *.heif *.avif *.gif *.bmp *.tif *.tiff *.dng *.cr2 *.cr3 *.nef *.arw *.raf *.orf *.rw2 *.pef *.srw *.mp4 *.mov *.m4v *.mkv *.avi *.webm *.mpg *.mts)", qsTr("Todos los archivos") + " (*)"]
     readonly property var tiposProyecto: Editor.movil ? [] : [qsTr("Pases de Maneja-Fotos-MX") + " (*.mfmx)"]
     readonly property var tiposAbrir: Editor.movil ? [] : [qsTr("Pases y respaldos") + " (*.mfmx *.zip)"]
     readonly property var tiposZip: [qsTr("Archivo ZIP") + " (*.zip)"]
@@ -295,7 +295,12 @@ ApplicationWindow {
     // Android no deja escribir varios archivos en una carpeta ajena: ahí las imágenes van en un ZIP.
     FileDialog { id: zipImagenes; fileMode: FileDialog.SaveFile; defaultSuffix: "zip"; nameFilters: ventana.tiposZip; onAccepted: Editor.exportarImagenes(selectedFile, imagenes.alto, imagenes.formato) }
     FolderDialog { id: carpetaImagenes; onAccepted: Editor.exportarImagenes(selectedFolder, imagenes.alto, imagenes.formato) }
-    DialogoImagenes { id: imagenes; onElegido: Editor.movil ? zipImagenes.open() : carpetaImagenes.open() }
+    DialogoImagenes { id: imagenes; onElegido: Editor.movil ? ventana.guardarEn(zipImagenes, "zip") : carpetaImagenes.open() }
+    // Propone el nombre del pase, en la carpeta más reciente.
+    function guardarEn(dialogo, tipo) {
+        dialogo.selectedFile = dialogo.currentFolder + "/" + encodeURIComponent(Editor.titulo) + "." + tipo
+        dialogo.open()
+    }
     DialogoArmar { id: armar }
     DialogoSonidos { id: sonidos }
     DialogoExportar {
@@ -305,7 +310,7 @@ ApplicationWindow {
             destino.alto = alto
             destino.calidad = calidad
             destino.rapido = rapido
-            destino.open()
+            ventana.guardarEn(destino, "mp4")
         }
     }
 
@@ -354,7 +359,7 @@ ApplicationWindow {
             color: Tema.texto
             linkColor: Tema.amarillo
             font.pixelSize: Tema.letra
-            text: qsTr("Pases de diapositivas con fotos, video, música y títulos.<br><br>Es software libre: puedes usarlo, estudiarlo, compartirlo y modificarlo bajo la <b>GPL, versión 3 o posterior</b>. Se entrega sin garantía.<br><br>Usa Qt, FFmpeg, x264, SVT-AV1, dav1d y miniaudio.<br><a href=\"https://github.com/chago2850-blip/Maneja-Fotos-MX\">Código fuente y licencias</a>")
+            text: qsTr("Pases de diapositivas con fotos, video, música y títulos.<br><br>Es software libre: puedes usarlo, estudiarlo, compartirlo y modificarlo bajo la <b>GPL, versión 3 o posterior</b>. Se entrega sin garantía.<br><br>Usa Qt, FFmpeg, x264, SVT-AV1, dav1d, LibRaw y miniaudio.<br><a href=\"https://github.com/chago2850-blip/Maneja-Fotos-MX\">Código fuente y licencias</a>")
             onLinkActivated: l => Qt.openUrlExternally(l)
         }
         Boton { Layout.alignment: Qt.AlignRight; text: qsTr("Cerrar"); onClicked: acerca.close() }

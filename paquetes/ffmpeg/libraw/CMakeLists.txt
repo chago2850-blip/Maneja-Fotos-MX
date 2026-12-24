@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# LibRaw solo trae recetas para su propia biblioteca compartida; aquí se compila estática y sin dependencias.
+cmake_minimum_required(VERSION 3.22)
+project(libraw CXX)
+set(FUENTE "" CACHE PATH "Código de LibRaw")
+file(GLOB_RECURSE archivos "${FUENTE}/src/*.cpp")
+# Los que terminan en _ph son sustitutos vacíos para compilar solo la lectura, sin el revelado.
+list(FILTER archivos EXCLUDE REGEX "_ph\\.cpp$")
+add_library(raw STATIC ${archivos})
+target_include_directories(raw PRIVATE "${FUENTE}")
+target_compile_definitions(raw PRIVATE LIBRAW_NODLL)
+set_target_properties(raw PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_STANDARD 17)
+if(MSVC)
+    target_compile_definitions(raw PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+    target_compile_options(raw PRIVATE /w)
+else()
+    target_compile_options(raw PRIVATE -w)
+endif()
+install(TARGETS raw ARCHIVE DESTINATION lib)
+install(DIRECTORY "${FUENTE}/libraw" DESTINATION include FILES_MATCHING PATTERN "*.h")

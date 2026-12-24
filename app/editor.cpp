@@ -103,7 +103,7 @@ QVariantList Editor::listaMovimientos()
     auto m = [](const char *id, const QString &nombre) { return QVariantMap{{"id", QLatin1String(id)}, {"nombre", nombre}}; };
     return {m("quieto", tr("Quieto")),        m("acercar", tr("Acercar")),         m("alejar", tr("Alejar")),
             m("izquierda", tr("A la izquierda")), m("derecha", tr("A la derecha")), m("arriba", tr("Hacia arriba")),
-            m("abajo", tr("Hacia abajo")),    m("balanceo", tr("Balanceo")),       m("aparecer", tr("Aparecer"))};
+            m("abajo", tr("Hacia abajo")),    m("recorrer", tr("Recorrer panorámica")), m("balanceo", tr("Balanceo")),       m("aparecer", tr("Aparecer"))};
 }
 
 QStringList Editor::fuentes()
@@ -1354,7 +1354,24 @@ void Editor::aplicarMovimiento(const QString &tipo)
     if (!c())
         return;
     tocar();
-    mover(*c(), tipo, d()->duracion);
+    if (tipo == u"recorrer") {
+        // De una orilla a la otra de lo que no cabe en la pantalla.
+        Capa &k = *c();
+        k.encaje = Encaje::Cubrir;
+        mover(k, QStringLiteral("quieto"), d()->duracion);
+        k.giro.fijar(0);
+        const QSizeF visto = tamanoBase(k, natural(k), m_p.lienzo) * k.escala.inicial();
+        const double sobraX = std::max(0.0, visto.width() / m_p.lienzo.width() - 1) / 2,
+                     sobraY = std::max(0.0, visto.height() / m_p.lienzo.height() - 1) / 2;
+        k.x.animar(sobraX, -sobraX, d()->duracion);
+        k.y.animar(sobraY, -sobraY, d()->duracion);
+        if (sobraX < sobraY)
+            k.x.fijar(0);
+        else
+            k.y.fijar(0);
+    } else {
+        mover(*c(), tipo, d()->duracion);
+    }
     m_instante = 0;
     m_editando = true;
     cambiado();

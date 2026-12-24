@@ -105,6 +105,23 @@ private slots:
         QCOMPARE(pase({3, 3}).alRitmo({}, 0), 0);
     }
 
+    void fotosRaw()
+    {
+        const QString ruta = QStringLiteral(DATOS "/camara.dng");
+        const auto m = analizarMedio(ruta, nullptr);
+        QVERIFY(m);
+        QCOMPARE(m->tamano, QSize(160, 120));
+        QCOMPARE(m->fecha, QDateTime(QDate(2025, 12, 16), QTime(19, 30)));
+        const QImage im = leerRaw(ruta);
+        QCOMPARE(im.size(), m->tamano);
+        const QColor rojo = im.pixelColor(40, 80), verde = im.pixelColor(120, 80), blanco = im.pixelColor(6, 6);
+        QVERIFY2(rojo.red() > 150 && rojo.green() < 100, qPrintable(rojo.name()));
+        QVERIFY2(verde.green() > 140 && verde.red() < 100, qPrintable(verde.name()));
+        QVERIFY2(std::min({blanco.red(), blanco.green(), blanco.blue()}) > 230, qPrintable(blanco.name()));
+        QCOMPARE(leerRaw(ruta, 80).size(), QSize(80, 60));
+        QCOMPARE(leerRaw(QStringLiteral(DATOS "/no-existe.dng")).isNull(), true);
+    }
+
     void textosAutomaticos()
     {
         Proyecto p = pase({3, 3, 3});

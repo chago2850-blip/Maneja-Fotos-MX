@@ -3,11 +3,15 @@
 #include "ff.h"
 #include "nucleo/archivo.h"
 
+#define LIBRAW_NODLL
+#include <libraw/libraw.h>
+
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QSet>
 #include <QTransform>
 
 #include <algorithm>
@@ -201,12 +205,61 @@ QImage leerHeif(const QString &ruta, QString *error)
     }
 }
 
+bool esRaw(const QString &ruta)
+{
+    // Muchos RAW son TIFF por dentro y Qt abriría solo su miniatura: se reconocen por el nombre.
+    static const QSet<QString> tipos{"3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff", "gpr", "iiq", "k25", "kdc", "mef", "mos",
+                                     "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f"};
+    return tipos.contains(QFileInfo(ruta).suffix().toLower());
+}
+
+static int abrirRaw(LibRaw &r, const QString &ruta)
+{
+#ifdef Q_OS_WIN
+    return r.open_file(reinterpret_cast<const wchar_t *>(ruta.utf16()));
+#else
+    return r.open_file(QFile::encodeName(ruta).constData());
+#endif
+}
+
+QSize medirRaw(const QString &ruta)
+{
+    const auto r = std::make_unique<LibRaw>(); // ocupa cientos de kilobytes: no cabe en la pila de un hilo
+    if (abrirRaw(*r, ruta) != LIBRAW_SUCCESS || r->adjust_sizes_info_only() != LIBRAW_SUCCESS)
+        return {};
+    return {r->imgdata.sizes.iwidth, r->imgdata.sizes.iheight};
+}
+
+QImage leerRaw(const QString &ruta, int lado)
+{
+    const auto r = std::make_unique<LibRaw>();
+    auto &op = r->imgdata.params;
+    op.use_camera_wb = 1;
+    op.output_color = 1; // sRGB
+    op.output_bps = 8;
+    op.gamm[0] = 1 / 2.4;
+    op.gamm[1] = 12.92;
+    if (abrirRaw(*r, ruta) != LIBRAW_SUCCESS)
+        return {};
+    op.half_size = std::max(r->imgdata.sizes.width, r->imgdata.sizes.height) / 2 >= lado;
+    if (r->unpack() != LIBRAW_SUCCESS || r->dcraw_process() != LIBRAW_SUCCESS)
+        return {};
+    int error = 0;
+    libraw_processed_image_t *im = r->dcraw_make_mem_image(&error);
+    QImage s;
+    if (im && im->type == LIBRAW_IMAGE_BITMAP && im->colors == 3 && im->bits == 8)
+        s = QImage(im->data, im->width, im->height, im->width * 3, QImage::Format_RGB888).copy();
+    LibRaw::dcraw_clear_mem(im);
+    return s;
+}
+
 // Busca la fecha en los datos EXIF. Sirve para JPEG, HEIC, PNG, WebP y AVIF: en todos, el bloque
 // es un archivo TIFF pequeño, y solo cambia dónde está guardado.
 static QDateTime fechaExif(const QByteArray &b)
 {
-    for (qsizetype en = 0; (en = b.indexOf("Exif", en)) >= 0; en += 4) {
-        QByteArrayView t = QByteArrayView(b).sliced(en + 4);
+    // Un TIFF, y muchos RAW, son ese bloque desde el primer byte.
+    for (qsizetype en = 0; en >= 0; en = b.indexOf("Exif", en + 1)) {
+        QByteArrayView t = QByteArrayView(b).sliced(en == 0 && !b.startsWith("Exif") ? 0 : en + 4);
         while (!t.isEmpty() && t.front() == 0) // «Exif» lleva dos ceros detrás en JPEG y HEIC
             t = t.sliced(1);
         const bool chico = t.startsWith("II*");
@@ -261,6 +314,15 @@ std::optional<Medio> analizarMedio(const QString &ruta, QString *error)
     m.huella = huellaDe(ruta);
     m.fecha = fechaDe(ruta);
 
+    if (esRaw(ruta)) {
+        m.tipo = TipoMedio::Imagen;
+        m.tamano = medirRaw(ruta);
+        if (!m.tamano.isEmpty())
+            return m;
+        if (error)
+            *error = QCoreApplication::translate("Medios", "%1: no se pudo leer esta foto RAW").arg(QFileInfo(ruta).fileName());
+        return {};
+    }
     QImageReader r(ruta);
     r.setDecideFormatFromContent(true);
     if (r.canRead()) {

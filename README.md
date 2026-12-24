@@ -20,6 +20,7 @@ sin versiones de pago y sin topes de fotos, capas o duración.
 - Capas de ajuste y títulos con datos automáticos de cada foto (nombre, fecha, número).
 - Efectos de sonido propios y grabación de voz, con la música bajando sola mientras hablas.
 - Video H.264 o AV1, con fila de exportaciones que se puede pausar mientras sigues editando.
+- Fotos RAW de cámara y panorámicas que se recorren de orilla a orilla.
 - Animación por claves con siete curvas de velocidad, y movimientos listos para usar.
 - Seis transiciones propias: fundido, barrido suave, papel picado, biombo, oleaje y acercamiento.
 - Varias pistas de música, con forma de onda, volumen por puntos, y bajada automática cuando suena un video.
